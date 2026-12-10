@@ -9,9 +9,9 @@ A lightweight, self-hosted web panel for **AmneziaWG 3**, written in Go with SQL
 - Separate administrator and user accounts, with optional two-factor authentication.
 - Home devices share a network; guest devices get internet access only.
 - Connection links, QR codes and configuration files, with optional client private-key storage.
-- Encrypted configuration export and import for moving to another server.
+- Encrypted configuration export, with full or selective import for restoration or moving to another server.
 
-**Alpha:** under active development. This release establishes the database baseline; future schema changes must preserve data through versioned migrations.
+**Pre-alpha:** under active development. Database schema changes may require a clean installation; upgrades between development versions are not guaranteed. The first release will establish the database baseline for subsequent versioned migrations.
 
 ## Quick start
 
@@ -51,6 +51,12 @@ sudo cat /opt/awg-panel/admin-password
 ```
 
 Add devices in **My devices**, manage users in **Accounts**, and configure the server from the navigation menu. Enable two-factor authentication under **Two-factor**.
+
+## Documentation
+
+[Installation](docs/en/installation.md) · [Configuration](docs/en/configuration.md) · [User guide](docs/en/index.md)
+
+For contributors: [Architecture and development checks](docs/development.md).
 
 ## Intended use
 
