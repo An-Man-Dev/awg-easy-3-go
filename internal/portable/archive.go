@@ -14,7 +14,6 @@ import (
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -106,7 +105,7 @@ func (s Snapshot) RuntimeState() model.State {
 	return result
 }
 func (s Snapshot) Validate() error {
-	invalid := func() error { return fmt.Errorf("archive contains invalid or unsupported configuration") }
+	invalid := func() error { return invalidArchive("archive contains invalid or unsupported configuration") }
 	r := s.Requirements
 	if s.Version != Version || s.CreatedAt.IsZero() || r.Protocol != "amneziawg3" || r.UDPPort < 1 || r.UDPPort > 65535 || r.PanelPort < 1 || r.PanelPort > 65535 || r.Subnet4 != "10.8.0.0/24" || r.Subnet6 != "fd42:8::/64" {
 		return invalid()
@@ -199,18 +198,18 @@ func (s Snapshot) Validate() error {
 func derive(mode byte, secret string, salt []byte) ([]byte, error) {
 	if mode == 1 {
 		if len(secret) < 12 || len(secret) > 256 {
-			return nil, fmt.Errorf("archive password must contain 12–256 bytes")
+			return nil, invalidArchive("archive password must contain 12–256 bytes")
 		}
 		return pbkdf2.Key(sha256.New, secret, salt, 600000, 32)
 	}
 	if mode == 2 {
 		key, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSpace(secret))
 		if err != nil || len(key) != 32 {
-			return nil, fmt.Errorf("archive key must be a Base64-encoded 32-byte key")
+			return nil, invalidArchive("archive key must be a Base64-encoded 32-byte key")
 		}
 		return key, nil
 	}
-	return nil, fmt.Errorf("unsupported archive encryption mode")
+	return nil, invalidArchive("unsupported archive encryption mode")
 }
 func Encrypt(s Snapshot, mode, secret string) ([]byte, error) {
 	if err := s.Validate(); err != nil {
@@ -222,7 +221,7 @@ func Encrypt(s Snapshot, mode, secret string) ([]byte, error) {
 	}
 	defer clear(plain)
 	if len(plain) > MaxSize-headerSize-16 {
-		return nil, fmt.Errorf("archive exceeds 8 MiB limit")
+		return nil, invalidArchive("archive exceeds 8 MiB limit")
 	}
 	header := make([]byte, headerSize)
 	copy(header, magic)
@@ -232,7 +231,7 @@ func Encrypt(s Snapshot, mode, secret string) ([]byte, error) {
 	case "key":
 		header[8] = 2
 	default:
-		return nil, fmt.Errorf("choose password or key encryption")
+		return nil, invalidArchive("choose password or key encryption")
 	}
 	if _, err = rand.Read(header[9:]); err != nil {
 		return nil, err
@@ -255,7 +254,7 @@ func Encrypt(s Snapshot, mode, secret string) ([]byte, error) {
 func Decrypt(data []byte, secret string) (Snapshot, error) {
 	var s Snapshot
 	if len(data) > MaxSize || len(data) < headerSize+16 || string(data[:8]) != magic {
-		return s, fmt.Errorf("unsupported or oversized archive")
+		return s, invalidArchive("unsupported or oversized archive")
 	}
 	key, err := derive(data[8], secret, data[9:25])
 	if err != nil {
@@ -272,16 +271,16 @@ func Decrypt(data []byte, secret string) (Snapshot, error) {
 	}
 	plain, err := gcm.Open(nil, data[25:37], data[37:], data[:37])
 	if err != nil {
-		return s, fmt.Errorf("cannot decrypt archive: incorrect password/key or damaged file")
+		return s, invalidArchive("cannot decrypt archive: incorrect password/key or damaged file")
 	}
 	defer clear(plain)
 	d := json.NewDecoder(bytes.NewReader(plain))
 	d.DisallowUnknownFields()
 	if err = d.Decode(&s); err != nil {
-		return Snapshot{}, fmt.Errorf("invalid archive data")
+		return Snapshot{}, invalidArchive("invalid archive data")
 	}
 	if d.Decode(new(any)) != io.EOF {
-		return Snapshot{}, fmt.Errorf("invalid archive data")
+		return Snapshot{}, invalidArchive("invalid archive data")
 	}
 	if err = s.Validate(); err != nil {
 		return Snapshot{}, err

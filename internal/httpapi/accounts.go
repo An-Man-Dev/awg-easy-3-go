@@ -1,10 +1,7 @@
 package httpapi
 
 import (
-	"awg-panel/internal/model"
 	"awg-panel/internal/service"
-	"awg-panel/internal/store"
-	"errors"
 	"net/http"
 	"strings"
 )
@@ -58,15 +55,8 @@ func (a *API) accounts(w http.ResponseWriter, r *http.Request, sess session) {
 		return
 	}
 	var v struct {
-		DeviceLimit *int   `json:"deviceLimit"`
-		Note        string `json:"note"`
-		Login       string `json:"login"`
-		Role        string `json:"role"`
-		ManagerID   string `json:"managerId"`
-		Enabled     bool   `json:"enabled"`
-		Revision    int64  `json:"revision"`
-		Password    string `json:"password"`
-		Confirm     bool   `json:"confirm"`
+		service.AccountChange
+		Confirm bool `json:"confirm"`
 	}
 	if !decode(w, r, &v) {
 		return
@@ -76,68 +66,25 @@ func (a *API) accounts(w http.ResponseWriter, r *http.Request, sess session) {
 		problem(w, 400, "Confirm account deletion")
 		return
 	}
-	limit := model.DefaultDeviceLimit
-	if id != "" {
-		old, err := a.service.Store.Account(id)
-		if err != nil {
-			problem(w, 404, "Account not found")
-			return
+	result, err := a.service.ChangeAccount(r.Context(), sess.AccountID, id, v.AccountChange, remove)
+	// Revoke while configMu still excludes login and other authenticated requests.
+	// A failed post-write read requires revoking all access, not returning early.
+	a.access.mu.Lock()
+	if result.RevokeAll {
+		a.access.clearLocked()
+	} else {
+		for _, accountID := range result.RevokeAccounts {
+			a.access.revokeAccountLocked(accountID, "")
 		}
-		limit = old.DeviceLimit
 	}
-	if v.DeviceLimit != nil {
-		limit = *v.DeviceLimit
-	}
-	next := store.Account{DeviceLimit: limit, Note: v.Note, ID: id, Login: v.Login, Role: v.Role, ManagerID: v.ManagerID, Enabled: v.Enabled, Revision: v.Revision}
-	if remove {
-		// Deletion accepts just confirmation and the current revision.
-		old, err := a.service.Store.Account(id)
-		if err != nil {
-			problem(w, 404, "Account not found")
-			return
-		}
-		next = old
-		next.Revision = v.Revision
-	}
-	result, err := a.service.WriteAccount(r.Context(), sess.AccountID, next, v.Password, remove)
-	if errors.Is(err, service.ErrAccess) {
-		problem(w, 404, "Account not found or access denied")
-		return
-	}
-	if errors.Is(err, store.ErrSettingsConflict) {
-		problem(w, 409, "Account changed; reload before saving")
-		return
-	}
+	a.access.mu.Unlock()
 	if err != nil {
-		problem(w, 400, err.Error())
+		operationProblem(w, err, 400)
 		return
 	}
-	// Account writes hold configMu exclusively, so login/requests cannot race
-	// revocation, transfers or changes in inherited account blocking.
-	all, err := a.service.Store.Accounts()
-	if err != nil {
-		a.mu.Lock()
-		a.sessions = map[string]session{}
-		clear(a.challenges)
-		clear(a.enrollments)
-		a.mu.Unlock()
-		problem(w, 500, "Account saved; sign in again")
-		return
-	}
-	revoke := map[string]bool{result.ID: true}
-	for _, acc := range all {
-		if acc.ManagerID == result.ID {
-			revoke[acc.ID] = true
-		}
-	}
-	a.mu.Lock()
-	for id := range revoke {
-		a.revokeAccount(id, "")
-	}
-	a.mu.Unlock()
 	status := 200
 	if id == "" {
 		status = 201
 	}
-	jsonReply(w, status, result)
+	jsonReply(w, status, result.Account)
 }

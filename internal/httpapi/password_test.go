@@ -49,10 +49,10 @@ func TestPasswordChangeRevokesAllSessions(t *testing.T) {
 			t.Fatal("old session survived")
 		}
 	}
-	a.mu.Lock()
-	a.limits = map[string]bucket{}
-	a.global = bucket{}
-	a.mu.Unlock()
+	a.access.mu.Lock()
+	a.access.limits = map[string]bucket{}
+	a.access.global = bucket{}
+	a.access.mu.Unlock()
 	if w := request(a, "POST", "/api/login", `{"password":"test-password-12345"}`, nil, "", origin); w.Code != 401 {
 		t.Fatal("old password accepted")
 	}

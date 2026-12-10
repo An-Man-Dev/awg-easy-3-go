@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 )
@@ -33,20 +32,20 @@ func keyVersion(p model.Peer) string {
 	return hex.EncodeToString(hash[:])
 }
 func (s *Service) snapshot(p model.Peer) (ExportSnapshot, error) {
-	link, err := artifact.Link(s.State, p, s.Config, s.Network.IPv6)
+	link, err := artifact.Link(s.state, p, s.config, s.network.IPv6)
 	if err != nil {
 		return ExportSnapshot{}, err
 	}
 	hash := sha256.Sum256([]byte(link))
-	return ExportSnapshot{Config: artifact.Client(s.State, p, s.Config, s.Network.IPv6), Link: link, Version: hex.EncodeToString(hash[:])}, nil
+	return ExportSnapshot{Config: artifact.Client(s.state, p, s.config, s.network.IPv6), Link: link, Version: hex.EncodeToString(hash[:])}, nil
 }
 func (s *Service) keyPolicy() KeyPolicyView {
 	v := KeyPolicyView{KeyPolicy: model.KeyPolicy{Revision: 1, Retain: true}}
-	if s.State.KeyPolicy != nil {
-		v.KeyPolicy = *s.State.KeyPolicy
+	if s.state.KeyPolicy != nil {
+		v.KeyPolicy = *s.state.KeyPolicy
 	}
 	ids := []string{}
-	for _, p := range s.State.Peers {
+	for _, p := range s.state.Peers {
 		if p.PrivateKey != "" {
 			v.StoredKeys++
 			ids = append(ids, p.ID+":"+keyVersion(p))
@@ -57,48 +56,53 @@ func (s *Service) keyPolicy() KeyPolicyView {
 	v.DeleteVersion = hex.EncodeToString(hash[:])
 	return v
 }
-func (s *Service) KeyPolicy() KeyPolicyView { s.mu.Lock(); defer s.mu.Unlock(); return s.keyPolicy() }
-func (s *Service) UpdateKeyPolicy(next model.KeyPolicy) (KeyPolicyView, error) {
+func (s *Service) UpdateKeyPolicy(actor string, next model.KeyPolicy) (KeyPolicyView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.requireSuperadminLocked(actor); err != nil {
+		return KeyPolicyView{}, err
+	}
 	if s.failed {
-		return KeyPolicyView{}, fmt.Errorf("service is stopping")
+		return KeyPolicyView{}, unavailable("service is stopping")
 	}
 	if next.Revision != s.keyPolicy().Revision {
 		return KeyPolicyView{}, store.ErrSettingsConflict
 	}
 	expected := next.Revision
 	next.Revision++
-	if err := s.Store.SaveKeyPolicy(next, expected); err != nil {
+	if err := s.store.SaveKeyPolicy(next, expected); err != nil {
 		return KeyPolicyView{}, err
 	}
-	s.State.KeyPolicy = &next
+	s.state.KeyPolicy = &next
 	return s.keyPolicy(), nil
 }
-func (s *Service) PurgeKeys(revision int64, version string) (int64, error) {
+func (s *Service) PurgeKeys(actor string, revision int64, version string) (int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.requireSuperadminLocked(actor); err != nil {
+		return 0, err
+	}
 	if s.failed {
-		return 0, fmt.Errorf("service is stopping")
+		return 0, unavailable("service is stopping")
 	}
 	current := s.keyPolicy()
 	if current.Revision != revision || current.DeleteVersion != version {
 		return 0, store.ErrSettingsConflict
 	}
 	if current.Retain {
-		return 0, fmt.Errorf("disable key retention before deleting stored keys")
+		return 0, invalidMessage("disable key retention before deleting stored keys")
 	}
-	count, err := s.Store.PurgeStoredKeys(revision)
+	count, err := s.store.PurgeStoredKeys(revision)
 	if err != nil {
 		s.fail(err)
-		return 0, fmt.Errorf("key deletion failed; service is restarting")
+		return 0, unavailable("key deletion failed; service is restarting")
 	}
 	// Replace the slice so no subsequent device mutation can write the old keys back.
-	next := append([]model.Peer{}, s.State.Peers...)
+	next := append([]model.Peer{}, s.state.Peers...)
 	for i := range next {
 		next[i].PrivateKey = ""
 	}
-	s.State.Peers = next
+	s.state.Peers = next
 	return count, nil
 }
 
@@ -111,7 +115,7 @@ func (s *Service) IssueFor(ctx context.Context, actor, owner, id, name, group, e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.failed {
-		return Issuance{}, fmt.Errorf("service is stopping")
+		return Issuance{}, unavailable("service is stopping")
 	}
 	if owner == "" {
 		owner = actor
@@ -120,7 +124,7 @@ func (s *Service) IssueFor(ctx context.Context, actor, owner, id, name, group, e
 		if !s.canManageOwner(actor, owner) {
 			return Issuance{}, ErrAccess
 		}
-		account, err := s.Store.Account(owner)
+		account, err := s.store.Account(owner)
 		if err != nil {
 			return Issuance{}, err
 		}
@@ -148,11 +152,14 @@ func (s *Service) IssueFor(ctx context.Context, actor, owner, id, name, group, e
 	return Issuance{KeyVersion: keyVersion(p), ID: p.ID, Name: p.Name, StoredPrivateKey: s.keyPolicy().Retain, ExportSnapshot: snapshot}, nil
 }
 func (s *Service) prepareIssue(id, name, group, expected string, owners ...string) (model.State, model.Peer, error) {
-	next := s.State
-	next.Peers = append([]model.Peer{}, s.State.Peers...)
+	next := s.state
+	next.Peers = append([]model.Peer{}, s.state.Peers...)
 	var p model.Peer
 	index := -1
 	if id == "" {
+		if err := model.ValidateNameGroup(name, group); err != nil {
+			return next, p, invalid(err)
+		}
 		used := map[int]bool{}
 		for _, old := range next.Peers {
 			used[old.Slot] = true
@@ -162,7 +169,7 @@ func (s *Service) prepareIssue(id, name, group, expected string, owners ...strin
 			slot++
 		}
 		if slot > 254 {
-			return next, p, fmt.Errorf("address pool is full")
+			return next, p, invalidMessage("address pool is full")
 		}
 		var err error
 		owner := model.BootstrapAccountID
@@ -170,8 +177,8 @@ func (s *Service) prepareIssue(id, name, group, expected string, owners ...strin
 			owner = owners[0]
 		}
 		p, err = model.NewPeer(name, group, slot, owner)
-		if err == nil && s.Store != nil {
-			account, e := s.Store.Account(owner)
+		if err == nil && s.store != nil {
+			account, e := s.store.Account(owner)
 			if e != nil {
 				return next, p, e
 			}
@@ -189,7 +196,7 @@ func (s *Service) prepareIssue(id, name, group, expected string, owners ...strin
 			}
 		}
 		if index < 0 {
-			return next, p, fmt.Errorf("device not found")
+			return next, p, notFound("device not found")
 		}
 		if expected != keyVersion(p) {
 			return next, p, ErrKeyConflict
@@ -210,5 +217,5 @@ func (s *Service) prepareIssue(id, name, group, expected string, owners ...strin
 	} else {
 		next.Peers[index] = stored
 	}
-	return next, p, model.Validate(next)
+	return next, p, invalid(model.Validate(next))
 }

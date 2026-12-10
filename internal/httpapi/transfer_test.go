@@ -12,11 +12,11 @@ import (
 	"time"
 )
 
-func transferCall(a *API, path string, body any, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
-	a.mu.Lock()
-	a.limits = map[string]bucket{}
-	a.global = bucket{}
-	a.mu.Unlock()
+func transferCall(a *apiFixture, path string, body any, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+	a.access.mu.Lock()
+	a.access.limits = map[string]bucket{}
+	a.access.global = bucket{}
+	a.access.mu.Unlock()
 	b, _ := json.Marshal(body)
 	r := httptest.NewRequest("POST", "http://localhost:8881/api/transfer/"+path, bytes.NewReader(b))
 	r.RemoteAddr = "198.51.100.12:12345"
@@ -98,15 +98,15 @@ func TestTransferAuthorizationAndPreviewBinding(t *testing.T) {
 	}
 	commit.Archive = encrypted
 	commit.Ticket = preview()
-	a.mu.Lock()
-	p := a.transfers[cookie.Value]
+	a.access.mu.Lock()
+	p := a.access.transfers[cookie.Value]
 	p.Expires = time.Now().Add(-time.Second)
-	a.transfers[cookie.Value] = p
-	a.mu.Unlock()
+	a.access.transfers[cookie.Value] = p
+	a.access.mu.Unlock()
 	if w := transferCall(a, "import", commit, cookie, "test-csrf"); w.Code != 409 {
 		t.Fatal("expired ticket", w.Code)
 	}
-	if !a.service.Store.ImportAvailable() {
+	if !a.store.ImportAvailable() {
 		t.Fatal("rejected requests changed destination")
 	}
 	// Verification is required even for an already authenticated session.

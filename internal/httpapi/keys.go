@@ -11,9 +11,14 @@ import (
 	"net/http"
 )
 
-func (a *API) keyPolicy(w http.ResponseWriter, r *http.Request) {
+func (a *API) keyPolicy(w http.ResponseWriter, r *http.Request, sess session) {
 	if r.Method == "GET" {
-		jsonReply(w, 200, a.service.KeyPolicy())
+		result, err := a.service.KeyPolicyFor(sess.AccountID)
+		if err != nil {
+			operationProblem(w, err, 400)
+			return
+		}
+		jsonReply(w, 200, result)
 		return
 	}
 	if r.Method != "PUT" {
@@ -28,18 +33,14 @@ func (a *API) keyPolicy(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, err.Error())
 		return
 	}
-	result, err := a.service.UpdateKeyPolicy(next)
-	if errors.Is(err, store.ErrSettingsConflict) {
-		problem(w, 409, err.Error())
-		return
-	}
+	result, err := a.service.UpdateKeyPolicy(sess.AccountID, next)
 	if err != nil {
-		problem(w, 500, "Key policy could not be saved")
+		operationProblem(w, err, 400)
 		return
 	}
 	jsonReply(w, 200, result)
 }
-func (a *API) purgeKeys(w http.ResponseWriter, r *http.Request) {
+func (a *API) purgeKeys(w http.ResponseWriter, r *http.Request, sess session) {
 	var v struct {
 		Revision int64  `json:"revision"`
 		Version  string `json:"deleteVersion"`
@@ -52,13 +53,13 @@ func (a *API) purgeKeys(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "Explicit confirmation of stored key deletion is required")
 		return
 	}
-	count, err := a.service.PurgeKeys(v.Revision, v.Version)
+	count, err := a.service.PurgeKeys(sess.AccountID, v.Revision, v.Version)
 	if errors.Is(err, store.ErrSettingsConflict) {
 		problem(w, 409, "Stored keys or policy changed; reload the deletion preview")
 		return
 	}
 	if err != nil {
-		problem(w, 400, err.Error())
+		operationProblem(w, err, 400)
 		return
 	}
 	jsonReply(w, 200, map[string]int64{"deleted": count})
@@ -107,12 +108,8 @@ func (a *API) reissue(w http.ResponseWriter, r *http.Request, id, actor string) 
 		}
 	}
 	issued, err := a.service.IssueFor(r.Context(), actor, "", id, "", "", v.Version)
-	if errors.Is(err, service.ErrKeyConflict) {
-		problem(w, 409, err.Error())
-		return
-	}
 	if err != nil {
-		problem(w, 400, err.Error())
+		operationProblem(w, err, 400)
 		return
 	}
 	issuanceReply(w, 200, issued)

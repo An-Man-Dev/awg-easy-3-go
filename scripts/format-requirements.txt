@@ -1,0 +1,4 @@
+jsbeautifier==1.15.4
+cssbeautifier==1.15.4
+editorconfig==0.17.1
+six==1.17.0

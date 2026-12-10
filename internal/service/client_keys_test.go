@@ -33,7 +33,7 @@ func TestExternalPublicKeyValidationAndRetentionGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Service{Store: st, State: state}
+	s := &Service{store: st, state: state}
 	before, err := st.ImportFingerprint()
 	if err != nil {
 		t.Fatal(err)

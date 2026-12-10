@@ -25,7 +25,7 @@ func TestDeviceWithoutStoredPrivateKeyStillRendersServer(t *testing.T) {
 	if strings.Contains(server, private) || !strings.Contains(server, state.Peers[0].PublicKey) || !strings.Contains(server, state.Peers[0].PresharedKey) {
 		t.Fatal("server needs client secret or lost public credentials")
 	}
-	s := Service{State: state, Config: c, Network: &network.Network{}}
+	s := Service{state: state, config: c, network: &network.Network{}}
 	for _, link := range []bool{false, true} {
 		if _, err = s.Export(state.Peers[0].ID, link); err == nil {
 			t.Fatal("incomplete client profile exported")

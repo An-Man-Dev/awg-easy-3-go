@@ -159,7 +159,10 @@ func run() error {
 		defer c()
 		_ = n.Down(stop)
 	}()
-	s := &service.Service{State: state, Store: st, Network: n, Config: c, Fatal: make(chan error, 1)}
+	s, err := service.New(st, n, c)
+	if err != nil {
+		return err
+	}
 	s.InitializeApplicationStatus()
 	if err = n.WaitInterface(ctx); err != nil {
 		s.ApplicationFailed()
@@ -178,7 +181,7 @@ func run() error {
 		return err
 	}
 	defer api.Close()
-	c.Password, s.Config.Password, n.Config.Password = "", "", ""
+	c.Password, n.Config.Password = "", ""
 	go s.Watch(ctx)
 	go s.Observe(ctx)
 	defer cancel()
@@ -260,7 +263,7 @@ func run() error {
 	case <-ctx.Done():
 	case err = <-errorsCh:
 		return err
-	case err = <-s.Fatal:
+	case err = <-s.Failures():
 		return err
 	case err = <-childDone:
 		if err == nil {

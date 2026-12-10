@@ -3,6 +3,7 @@ package httpapi
 import (
 	"awg-panel/internal/model"
 	"awg-panel/internal/portable"
+	"awg-panel/internal/service"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -38,7 +39,11 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 		return
 	}
 	if r.URL.Path == "/api/transfer" && r.Method == "GET" {
-		requirements, available := a.service.TransferInfo()
+		requirements, available, err := a.service.TransferInfo(sess.AccountID)
+		if err != nil {
+			operationProblem(w, err, 400)
+			return
+		}
 		jsonReply(w, 200, map[string]any{"requirements": requirements, "importAvailable": available})
 		return
 	}
@@ -73,7 +78,7 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 		problem(w, 400, "Invalid transfer request")
 		return
 	}
-	owner, err := a.service.Store.Account(sess.AccountID)
+	owner, err := a.security.Current(sess.AccountID)
 	if err != nil {
 		problem(w, 500, "Account could not be read")
 		return
@@ -88,35 +93,24 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 	selectionHash := sha256.Sum256(selectionBytes)
 	var proof importTicket
 	if path == "/api/transfer/preview" && v.Ticket != "" {
-		a.mu.Lock()
-		proof = a.transfers[cookie.Value]
-		a.mu.Unlock()
+		a.access.mu.Lock()
+		proof = a.access.transfers[cookie.Value]
+		a.access.mu.Unlock()
 		if proof.Token != v.Ticket || proof.AccountID != owner.ID || proof.Revision != owner.Revision || proof.Hash != hash || !time.Now().Before(proof.Expires) {
 			problem(w, 409, "Archive inspection expired; inspect again")
 			return
 		}
 	}
 	if path != "/api/transfer/import" && proof.Token == "" {
-		if !actionPassword(owner, v.Password, v.Code) {
-			problem(w, 400, "Current account password is incorrect")
+		if err := a.security.Confirm(owner.ID, service.Proof{Password: v.Password, Code: v.Code}, time.Now()); err != nil {
+			mfaProblem(w, err, false)
 			return
-		}
-		status, err := a.service.Store.MFAStatus(owner.ID)
-		if err != nil {
-			problem(w, 500, "Second factor status could not be read")
-			return
-		}
-		if status.Enabled {
-			if err = a.service.Store.VerifyMFA(owner.ID, owner.Revision, v.Code, time.Now()); err != nil {
-				mfaProblem(w, err, false)
-				return
-			}
 		}
 	}
 	if path == "/api/transfer/export" {
-		data, err := a.service.ExportArchive(v.Include, v.Mode, v.Secret)
+		data, err := a.service.ExportArchive(sess.AccountID, v.Include, v.Mode, v.Secret)
 		if err != nil {
-			problem(w, 400, err.Error())
+			operationProblem(w, err, 400)
 			return
 		}
 		defer clear(data)
@@ -127,10 +121,10 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 	}
 	var ticket importTicket
 	if path == "/api/transfer/import" {
-		a.mu.Lock()
-		ticket = a.transfers[cookie.Value]
-		delete(a.transfers, cookie.Value)
-		a.mu.Unlock()
+		a.access.mu.Lock()
+		ticket = a.access.transfers[cookie.Value]
+		delete(a.access.transfers, cookie.Value)
+		a.access.mu.Unlock()
 		if !ticket.Planned || ticket.SelectionHash != selectionHash || !v.Confirm || ticket.Token == "" || ticket.Token != v.Ticket || ticket.AccountID != owner.ID || ticket.Revision != owner.Revision || ticket.Hash != hash || !time.Now().Before(ticket.Expires) {
 			problem(w, 409, "Preview expired or changed; preview the archive again")
 			return
@@ -138,11 +132,11 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 	}
 	snapshot, err := portable.Decrypt(v.Archive, v.Secret)
 	if err != nil {
-		problem(w, 400, err.Error())
+		operationProblem(w, err, 400)
 		return
 	}
 	if path == "/api/transfer/preview" || path == "/api/transfer/inspect" {
-		current, fingerprint, err := a.service.InspectImport()
+		current, fingerprint, err := a.service.InspectImport(sess.AccountID)
 		result := snapshot
 		plan := portable.MergePlan{Changes: []string{}, Warnings: []string{}}
 		if err == nil && path == "/api/transfer/preview" {
@@ -154,38 +148,35 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 			}
 		}
 		if err != nil {
-			problem(w, 409, err.Error())
+			operationProblem(w, err, 409)
 			return
 		}
 		ticket = importTicket{Token: model.Random(32), AccountID: owner.ID, Revision: owner.Revision, Hash: hash, Fingerprint: fingerprint, SelectionHash: selectionHash, Planned: path == "/api/transfer/preview", Expires: time.Now().Add(5 * time.Minute)}
 		if proof.Token != "" {
 			ticket.Expires = proof.Expires
 		}
-		a.mu.Lock()
-		for key, t := range a.transfers {
-			if _, ok := a.sessions[key]; !ok || !time.Now().Before(t.Expires) {
-				delete(a.transfers, key)
+		a.access.mu.Lock()
+		for key, t := range a.access.transfers {
+			if _, ok := a.access.sessions[key]; !ok || !time.Now().Before(t.Expires) {
+				delete(a.access.transfers, key)
 			}
 		}
-		a.transfers[cookie.Value] = ticket
-		a.mu.Unlock()
+		a.access.transfers[cookie.Value] = ticket
+		a.access.mu.Unlock()
 		jsonReply(w, 200, map[string]any{"summary": result.Summary(), "plan": plan, "selective": v.Selection != nil, "resultInventory": importInventory(result), "current": current.Summary(), "currentInventory": importInventory(current), "incomingInventory": importInventory(snapshot), "ticket": ticket.Token, "expiresIn": max(1, int(time.Until(ticket.Expires).Seconds()))})
 		return
 	}
-	snapshot, err = a.service.ImportSelection(r.Context(), snapshot, ticket.Fingerprint, v.Selection)
+	snapshot, err = a.service.ImportSelection(r.Context(), sess.AccountID, snapshot, ticket.Fingerprint, v.Selection)
 	if err != nil {
-		problem(w, 409, err.Error())
+		operationProblem(w, err, 409)
 		return
 	}
 	a.config.Host = snapshot.State.Addresses.VPNHost
 	a.config.PublicOrigin = snapshot.State.Addresses.PanelOrigin
 	a.setOrigins()
-	a.mu.Lock()
-	clear(a.sessions)
-	clear(a.challenges)
-	clear(a.enrollments)
-	clear(a.transfers)
-	a.mu.Unlock()
+	a.access.mu.Lock()
+	a.access.clearLocked()
+	a.access.mu.Unlock()
 	a.cookie(w, r, "", -1)
 	jsonReply(w, 200, map[string]any{"ok": true, "panelOrigin": a.config.PublicOrigin, "login": snapshot.Summary().SuperadminLogin})
 }

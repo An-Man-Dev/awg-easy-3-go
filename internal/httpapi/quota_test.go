@@ -54,56 +54,56 @@ func TestDeviceQuotaDefaultsPermissionsAndIssuance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := a.service.State
+	state := a.state(t)
 	state.Peers = append(append([]model.Peer{}, state.Peers...), peer)
-	if err = a.service.Store.Save(state); err != nil {
+	if err = a.store.Save(state); err != nil {
 		t.Fatal(err)
 	}
-	a.service.State = state
+	a.reload(t)
 	count := len(state.Peers)
 	if code := issue(user.ID); code != 400 {
 		t.Fatal("quota bypass", code)
 	}
-	if len(a.service.State.Peers) != count {
+	if len(a.service.List()) != count {
 		t.Fatal("rejected issuance changed state")
 	}
-	manager, _ := a.service.Store.Account(admin.ID)
+	manager, _ := a.store.Account(admin.ID)
 	if manager.DeviceCount != 0 {
 		t.Fatal("subordinate consumed manager quota")
 	}
-	user, _ = a.service.Store.Account(user.ID)
+	user, _ = a.store.Account(user.ID)
 	if user.DeviceCount != 1 {
 		t.Fatal("device count", user.DeviceCount)
 	}
 	if code := edit(model.BootstrapAccountID, user, 0); code != 200 {
 		t.Fatal("lower quota", code)
 	}
-	user, _ = a.service.Store.Account(user.ID)
+	user, _ = a.store.Account(user.ID)
 	if user.DeviceCount != 1 || user.DeviceLimit != 0 {
 		t.Fatal("lowering quota removed a device")
 	}
 	state.Peers[1].Enabled = false
-	if err = a.service.Store.Save(state); err != nil {
+	if err = a.store.Save(state); err != nil {
 		t.Fatal("disable above quota", err)
 	}
-	a.service.State = state
+	a.reload(t)
 	if code := issue(user.ID); code != 400 {
 		t.Fatal("disabled device bypass", code)
 	}
 	state.Peers = state.Peers[:1]
-	if err = a.service.Store.Save(state); err != nil {
+	if err = a.store.Save(state); err != nil {
 		t.Fatal("delete above quota", err)
 	}
-	a.service.State = state
+	a.reload(t)
 	if code := issue(user.ID); code != 400 {
 		t.Fatal("zero quota bypass", code)
 	}
-	user, _ = a.service.Store.Account(user.ID)
+	user, _ = a.store.Account(user.ID)
 	if code := edit(model.BootstrapAccountID, user, 1); code != 200 {
 		t.Fatal("raise quota", code)
 	}
 	state.Peers = append(state.Peers, peer)
-	if err = a.service.Store.Save(state); err != nil {
+	if err = a.store.Save(state); err != nil {
 		t.Fatal("freed quota not reusable", err)
 	}
 	// Root devices are exempt from account quotas (the global address pool still applies).
@@ -114,7 +114,7 @@ func TestDeviceQuotaDefaultsPermissionsAndIssuance(t *testing.T) {
 		}
 		state.Peers = append(state.Peers, p)
 	}
-	if err = a.service.Store.Save(state); err != nil {
+	if err = a.store.Save(state); err != nil {
 		t.Fatal("root constrained", err)
 	}
 }

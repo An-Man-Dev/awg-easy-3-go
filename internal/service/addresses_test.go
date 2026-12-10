@@ -33,14 +33,14 @@ func TestAddressApplyFailureStopsServiceWithDurableSettings(t *testing.T) {
 	}
 	t.Setenv("PATH", dir)
 	c := config.Config{Host: "192.0.2.1", Port: 51820, PanelPort: 8881}
-	s := &Service{Store: st, State: state, Config: c, Network: &network.Network{Config: c}, Fatal: make(chan error, 1)}
+	s := &Service{store: st, state: state, config: c, network: &network.Network{Config: c}, fatal: make(chan error, 1)}
 	// Fail before writing runtime files or touching any real network interface.
-	_, err = s.UpdateAddresses(context.Background(), model.Addresses{Revision: 1, VPNHost: "192.0.2.2"})
+	_, err = s.UpdateAddresses(context.Background(), model.BootstrapAccountID, model.Addresses{Revision: 1, VPNHost: "192.0.2.2"})
 	if err == nil || !strings.Contains(err.Error(), "network apply failed") || !s.failed {
 		t.Fatal("apply failure reported success")
 	}
 	select {
-	case <-s.Fatal:
+	case <-s.fatal:
 	default:
 		t.Fatal("failure did not request shutdown")
 	}

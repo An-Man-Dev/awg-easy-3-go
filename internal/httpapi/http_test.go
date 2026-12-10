@@ -57,7 +57,7 @@ func TestHSTSRequiresAuthenticatedHTTPSIndication(t *testing.T) {
 	}
 }
 
-func testAPI(t *testing.T, fresh ...bool) *API {
+func testAPI(t *testing.T, fresh ...bool) *apiFixture {
 	t.Helper()
 	s, err := model.NewState()
 	if err != nil {
@@ -87,14 +87,18 @@ func testAPI(t *testing.T, fresh ...bool) *API {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(&service.Service{Store: st, State: s, Config: c, Network: &network.Network{Config: c}})
+	svc, err := service.New(st, &network.Network{Config: c}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(svc)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { a.Close() })
-	return a
+	return &apiFixture{API: a, store: st}
 }
-func request(a *API, method, path, body string, cookie *http.Cookie, csrf, origin string) *httptest.ResponseRecorder {
+func request(a *apiFixture, method, path, body string, cookie *http.Cookie, csrf, origin string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "http://10.8.0.1:8881"+path, strings.NewReader(body))
 	r.RemoteAddr = "10.8.0.2:12345"
 	r.Header.Set("Origin", origin)
@@ -106,12 +110,12 @@ func request(a *API, method, path, body string, cookie *http.Cookie, csrf, origi
 	// Ordinary API fixtures supply fresh password confirmation. Dedicated
 	// confirmation tests construct raw requests to exercise missing/wrong proofs.
 	if cookie != nil && actionNeedsProof(r) {
-		a.mu.Lock()
-		a.limits = map[string]bucket{}
-		a.global = bucket{}
-		a.mu.Unlock()
-		if sess, ok := a.sessions[cookie.Value]; ok {
-			account, err := a.service.Store.Account(sess.AccountID)
+		a.access.mu.Lock()
+		a.access.limits = map[string]bucket{}
+		a.access.global = bucket{}
+		a.access.mu.Unlock()
+		if sess, ok := a.access.sessions[cookie.Value]; ok {
+			account, err := a.store.Account(sess.AccountID)
 			if err == nil && !account.TOTPEnabled {
 				for _, password := range []string{"test-password-12345", "account-test-password", "quota-test-password"} {
 					if auth.VerifyPassword(account.PasswordHash, password) {
@@ -159,7 +163,7 @@ func TestAuthenticationCSRFAndExports(t *testing.T) {
 	if w = request(a, "POST", "/api/logout", "", cookie, "wrong", origin); w.Code != 403 {
 		t.Fatal("invalid CSRF accepted")
 	}
-	id := a.service.State.Peers[0].ID
+	id := a.state(t).Peers[0].ID
 	for _, kind := range []string{"config", "link", "qr"} {
 		w = request(a, "GET", "/api/peers/"+id+"/"+kind, "", cookie, "", origin)
 		if w.Code != 200 {
@@ -201,7 +205,7 @@ func TestAuthenticationCSRFAndExports(t *testing.T) {
 		}
 	}
 	w = request(a, "GET", "/api/peers", "", cookie, "", origin)
-	if strings.Contains(w.Body.String(), a.service.State.Peers[0].PrivateKey) {
+	if strings.Contains(w.Body.String(), a.state(t).Peers[0].PrivateKey) {
 		t.Fatal("list leaks keys")
 	}
 	if w = request(a, "POST", "/api/logout", "", cookie, login.CSRF, origin); w.Code != 200 {
@@ -294,11 +298,44 @@ func TestStaticConfinementAndCache(t *testing.T) {
 	}
 }
 
+func TestJavaScriptModulesAreExplicitAndRevalidated(t *testing.T) {
+	a := testAPI(t)
+	directory := filepath.Join(a.config.WebDir, "modules")
+	if err := os.Mkdir(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"api", "navigation", "confirmation", "network-status", "local-profile", "settings", "accounts", "transfer", "security", "devices", "key-policy", "unlisted"} {
+		if err := os.WriteFile(filepath.Join(directory, name+".js"), []byte("export const ready = true;"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		w := request(a, "GET", "/modules/"+name+".js", "", nil, "", "")
+		if name == "unlisted" {
+			if w.Code != 404 {
+				t.Fatal("unlisted module was served")
+			}
+			continue
+		}
+		if w.Code != 200 || w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || w.Header().Get("Cache-Control") != "no-cache" || w.Header().Get("ETag") == "" {
+			t.Fatalf("module %s: status=%d headers=%v", name, w.Code, w.Header())
+		}
+	}
+	for _, path := range []string{"/package.json", "/modules/../api.js", "/modules/api.js.map"} {
+		if w := request(a, "GET", path, "", nil, "", ""); w.Code != 404 {
+			t.Fatalf("unexpected asset access: %s", path)
+		}
+	}
+}
+
 func TestStoredAccountCredentialsAndSessionIdentity(t *testing.T) {
 	original := testAPI(t)
-	svc := &service.Service{State: original.service.State, Store: original.service.Store, Network: original.service.Network, Config: original.service.Config}
-	svc.Config.Password = "different-bootstrap-password"
-	a, err := New(svc)
+	c := original.service.Configuration()
+	c.Password = "different-bootstrap-password"
+	svc, err := service.New(original.store, &network.Network{Config: c}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := New(svc)
+	a := &apiFixture{API: api, store: original.store}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,12 +349,12 @@ func TestStoredAccountCredentialsAndSessionIdentity(t *testing.T) {
 		t.Fatalf("stored password rejected: %d", w.Code)
 	}
 	cookie := w.Result().Cookies()[0]
-	sess := a.sessions[cookie.Value]
+	sess := a.access.sessions[cookie.Value]
 	if sess.AccountID != model.BootstrapAccountID {
 		t.Fatal("session not bound to initial account")
 	}
 	sess.AccountID = "missing-account"
-	a.sessions[cookie.Value] = sess
+	a.access.sessions[cookie.Value] = sess
 	if w = request(a, "GET", "/api/peers", "", cookie, "", origin); w.Code != 401 {
 		t.Fatal("session for missing account retained access")
 	}
@@ -373,7 +410,7 @@ func TestSettingsAuthorizationPersistenceAndExportVersion(t *testing.T) {
 			t.Fatal("existing device export did not use global settings")
 		}
 	}
-	persisted, err := a.service.Store.Load()
+	persisted, err := a.store.Load()
 	if err != nil || persisted.Settings.ServerName != "My network" {
 		t.Fatal("settings were not committed")
 	}
@@ -386,7 +423,42 @@ func TestSettingsAuthorizationPersistenceAndExportVersion(t *testing.T) {
 	if w = request(a, "PUT", "/api/settings", `{"host":"changed.example"}`, cookie, login.CSRF, origin); w.Code != 400 {
 		t.Fatal("out-of-scope settings accepted")
 	}
-	if a.service.Settings().Revision != 2 {
+	saved, err := a.service.SettingsFor(model.BootstrapAccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Revision != 2 {
 		t.Fatal("failed request modified settings")
 	}
+}
+
+// Fixtures own the store explicitly; production HTTP has no storage backdoor.
+type apiFixture struct {
+	*API
+	store *store.Store
+}
+
+func (a *apiFixture) state(t *testing.T) model.State {
+	t.Helper()
+	state, err := a.store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+// Reload after fixture writes, without invoking host networking. Call only
+// between requests; the HTTP session state remains available to the test.
+func (a *apiFixture) reload(t *testing.T) {
+	t.Helper()
+	c := a.service.Configuration()
+	svc, err := service.New(a.store, &network.Network{Config: c}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	security, err := svc.Security()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.service, a.security = svc, security
 }

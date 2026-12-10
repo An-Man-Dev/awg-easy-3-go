@@ -1,6 +1,7 @@
 package store
 
 import (
+	"awg-panel/internal/atomicfile"
 	"awg-panel/internal/auth"
 	"crypto/rand"
 	"fmt"
@@ -36,7 +37,7 @@ func (s *Store) ConfigureMFAKey(path string) error {
 		if _, err = rand.Read(key); err != nil {
 			return err
 		}
-		err = AtomicCreate(path, key, 0600)
+		err = atomicfile.Create(path, key, 0600)
 		clear(key)
 		if err != nil {
 			return fmt.Errorf("cannot persist TOTP encryption key")

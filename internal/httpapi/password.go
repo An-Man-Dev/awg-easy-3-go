@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"awg-panel/internal/service"
 	"net/http"
 )
 
@@ -19,18 +20,7 @@ func (a *API) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &v) {
 		return
 	}
-	if len(v.Current) > 256 || len(v.New) < 12 || len(v.New) > 256 {
-		problem(w, 400, "Password must contain 12 to 256 bytes")
-		return
-	}
-	if v.New != v.Confirm {
-		problem(w, 400, "New passwords do not match")
-		return
-	}
-	if v.Current == v.New {
-		problem(w, 400, "Choose a different password")
-		return
-	}
+
 	// Login and password changes share a gate: an old-password login cannot create
 	// a fresh session after revocation. Recheck this request's session after entry.
 	select {
@@ -45,22 +35,13 @@ func (a *API) changePassword(w http.ResponseWriter, r *http.Request) {
 		problem(w, 401, "Authentication required")
 		return
 	}
-	account, err := a.service.Store.Account(sess.AccountID)
-	if err != nil {
-		problem(w, 500, "Credentials could not be read")
-		return
-	}
-	if !actionPassword(account, v.Current, v.Code) {
-		problem(w, 400, "Current password or authenticator code is incorrect")
-		return
-	}
-	if err = a.service.Store.ReplacePassword(account.ID, account.PasswordHash, v.New, v.Code); err != nil {
+	if err := a.security.ChangePassword(sess.AccountID, v.New, v.Confirm, service.Proof{Password: v.Current, Code: v.Code}); err != nil {
 		mfaProblem(w, err, false)
 		return
 	}
-	a.mu.Lock()
-	a.revokeAccount(account.ID, "")
-	a.mu.Unlock()
+	a.access.mu.Lock()
+	a.access.revokeAccountLocked(sess.AccountID, "")
+	a.access.mu.Unlock()
 	a.cookie(w, r, "", -1)
 	jsonReply(w, 200, map[string]bool{"ok": true})
 }

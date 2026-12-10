@@ -21,7 +21,7 @@ func TestActivityLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Service{Store: st, State: state, Network: &network.Network{}}
+	s := &Service{store: st, state: state, network: &network.Network{}}
 	if err = s.LoadObservations(); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestActivityLifecycle(t *testing.T) {
 		t.Fatal("disabled history lost")
 	}
 	// A restarted interface reports zero; persistent history must not become online or never.
-	s2 := &Service{Store: st, State: state, Network: &network.Network{}}
+	s2 := &Service{store: st, state: state, network: &network.Network{}}
 	if err = s2.LoadObservations(); err != nil {
 		t.Fatal(err)
 	}

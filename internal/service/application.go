@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"awg-panel/internal/store"
+	"awg-panel/internal/atomicfile"
 )
 
 // Operational state is not configuration and is excluded from transfer archives.
@@ -35,10 +35,10 @@ func (s *Service) ApplicationStatus() ApplicationStatus {
 	return result
 }
 func (s *Service) applicationPath() string {
-	if s.Store == nil || s.Store.Path == "" {
+	if s.store == nil || s.store.Path == "" {
 		return ""
 	}
-	return filepath.Join(filepath.Dir(s.Store.Path), "network-status.json")
+	return filepath.Join(filepath.Dir(s.store.Path), "network-status.json")
 }
 func (s *Service) InitializeApplicationStatus() {
 	s.applicationMu.Lock()
@@ -72,7 +72,7 @@ func (s *Service) setApplication(state string, restarting bool) {
 			data, _ := json.Marshal(struct {
 				LastFailure time.Time `json:"lastFailure"`
 			}{now})
-			if store.AtomicWrite(path, data, 0600) != nil {
+			if atomicfile.Write(path, data, 0600) != nil {
 				slog.Warn("Could not persist network failure timestamp")
 			}
 		}
@@ -84,35 +84,38 @@ func (s *Service) ApplicationFailed()  { s.setApplication("error", true) }
 
 // Reapply reads committed state; it never writes configuration or rotates keys.
 // A service stopping after an uncertain commit must restart, not reuse its memory.
-func (s *Service) Reapply(ctx context.Context) error {
+func (s *Service) Reapply(ctx context.Context, actor string) error {
 	if !s.mu.TryLock() {
-		return fmt.Errorf("another operation is in progress; try again shortly")
+		return unavailable("another operation is in progress; try again shortly")
 	}
 	defer s.mu.Unlock()
-	if s.failed {
-		return fmt.Errorf("service is restarting; wait for recovery")
+	if err := s.requireSuperadminLocked(actor); err != nil {
+		return err
 	}
-	state, err := s.Store.Load()
+	if s.failed {
+		return unavailable("service is restarting; wait for recovery")
+	}
+	state, err := s.store.Load()
 	if err != nil {
 		s.fail(err)
-		return fmt.Errorf("saved configuration could not be read; service is restarting")
+		return unavailable("saved configuration could not be read; service is restarting")
 	}
-	if *state.Addresses != *s.State.Addresses {
+	if *state.Addresses != *s.state.Addresses {
 		s.fail(fmt.Errorf("saved addresses changed"))
-		return fmt.Errorf("saved addresses changed; service is restarting")
+		return unavailable("saved addresses changed; service is restarting")
 	}
 	s.ApplicationStarted()
 	apply, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	prepared, err := s.Network.PrepareAddresses(apply, s.Config)
+	prepared, err := s.network.PrepareAddresses(apply, s.config)
 	if err == nil {
-		err = s.Network.ApplyAddresses(apply, state, prepared)
+		err = s.network.ApplyAddresses(apply, state, prepared)
 	}
 	if err != nil {
 		s.fail(err)
-		return fmt.Errorf("network could not be applied; service is restarting")
+		return unavailable("network could not be applied; service is restarting")
 	}
-	s.State = state
+	s.state = state
 	s.observationOK = false
 	s.ApplicationApplied()
 	return nil

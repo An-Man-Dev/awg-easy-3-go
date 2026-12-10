@@ -16,7 +16,7 @@ func TestAccountNoteVisibilityAndTransfer(t *testing.T) {
 	member := accountFixture(t, a, "member", "user", first.ID)
 	member.Note = "Private contact\n<svg onload=alert(1)>"
 	var err error
-	member, err = a.service.Store.WriteAccount(first.ID, member, "", false)
+	member, err = a.store.WriteAccount(first.ID, member, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestAccountNoteVisibilityAndTransfer(t *testing.T) {
 	check(first.ID, false)
 	check(second.ID, true)
 	check(member.ID, false)
-	member, err = a.service.Store.Account(member.ID)
+	member, err = a.store.Account(member.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestAccountNoteVisibilityAndTransfer(t *testing.T) {
 		t.Fatal("oversized note", w.Code)
 	}
 	first.Note = "Superadmin-only note"
-	first, err = a.service.Store.WriteAccount(model.BootstrapAccountID, first, "", false)
+	first, err = a.store.WriteAccount(model.BootstrapAccountID, first, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestAccountNoteVisibilityAndTransfer(t *testing.T) {
 	if w.Code != 200 || strings.Contains(w.Body.String(), "Superadmin-only") {
 		t.Fatal("self edit leaked note", w.Code)
 	}
-	saved, err := a.service.Store.Account(first.ID)
+	saved, err := a.store.Account(first.ID)
 	if err != nil || saved.Note != "Superadmin-only note" {
 		t.Fatal("hidden note lost", err)
 	}

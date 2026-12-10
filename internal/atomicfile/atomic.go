@@ -1,17 +1,17 @@
-package store
+package atomicfile
 
 import (
 	"os"
 	"path/filepath"
 )
 
-// AtomicWrite also syncs the parent directory to persist the rename across power loss.
-func AtomicWrite(path string, b []byte, mode os.FileMode) error {
+// Write also syncs the parent directory to persist the rename across power loss.
+func Write(path string, b []byte, mode os.FileMode) error {
 	return atomicWrite(path, b, mode, false)
 }
 
-// AtomicCreate publishes a fully synced file without replacing an existing path.
-func AtomicCreate(path string, b []byte, mode os.FileMode) error {
+// Create publishes a fully synced file without replacing an existing path.
+func Create(path string, b []byte, mode os.FileMode) error {
 	return atomicWrite(path, b, mode, true)
 }
 

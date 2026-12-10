@@ -10,17 +10,17 @@ import (
 	"time"
 )
 
-func accountFixture(t *testing.T, a *API, login, role, manager string) store.Account {
+func accountFixture(t *testing.T, a *apiFixture, login, role, manager string) store.Account {
 	t.Helper()
-	v, err := a.service.Store.WriteAccount(model.BootstrapAccountID, store.Account{Login: login, Role: role, DeviceLimit: 10, Enabled: true, ManagerID: manager}, "account-test-password", false)
+	v, err := a.store.WriteAccount(model.BootstrapAccountID, store.Account{Login: login, Role: role, DeviceLimit: 10, Enabled: true, ManagerID: manager}, "account-test-password", false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return v
 }
-func accountSession(a *API, id string) *http.Cookie {
+func accountSession(a *apiFixture, id string) *http.Cookie {
 	token := model.Random(32)
-	a.sessions[token] = session{AccountID: id, CSRF: "test-csrf", Expires: time.Now().Add(time.Hour)}
+	a.access.sessions[token] = session{AccountID: id, CSRF: "test-csrf", Expires: time.Now().Add(time.Hour)}
 	return &http.Cookie{Name: "awg_session", Value: token}
 }
 func accountBody(a store.Account) string {
@@ -34,16 +34,18 @@ func TestAccountsScopeAndDeviceExports(t *testing.T) {
 	admin2 := accountFixture(t, a, "manager2", "admin", "")
 	user1 := accountFixture(t, a, "user1", "user", admin1.ID)
 	user2 := accountFixture(t, a, "user2", "user", admin2.ID)
+	state := a.state(t)
 	for i, owner := range []store.Account{admin1, admin2, user1, user2} {
 		p, err := model.NewPeer(owner.Login, "home", 3+i, owner.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		a.service.State.Peers = append(a.service.State.Peers, p)
+		state.Peers = append(state.Peers, p)
 	}
-	if err := a.service.Store.Save(a.service.State); err != nil {
+	if err := a.store.Save(state); err != nil {
 		t.Fatal(err)
 	}
+	a.reload(t)
 	for _, actor := range []store.Account{admin1, admin2, user1, user2} {
 		cookie := accountSession(a, actor.ID)
 		got := request(a, "GET", "/api/accounts", "", cookie, "", origin)
@@ -70,9 +72,9 @@ func TestAccountsScopeAndDeviceExports(t *testing.T) {
 		if len(peers) != count {
 			t.Fatal("device scope incorrect")
 		}
-		for _, p := range a.service.State.Peers {
-			owner, _ := a.service.Store.Account(p.OwnerID)
-			current, _ := a.service.Store.Account(actor.ID)
+		for _, p := range a.state(t).Peers {
+			owner, _ := a.store.Account(p.OwnerID)
+			current, _ := a.store.Account(actor.ID)
 			allowed := current.CanManage(owner)
 			for _, kind := range []string{"config", "link", "qr"} {
 				w := request(a, "GET", "/api/peers/"+p.ID+"/"+kind, "", cookie, "", origin)
@@ -105,7 +107,7 @@ func TestAccountsScopeAndDeviceExports(t *testing.T) {
 			t.Fatal("foreign issuance allowed", w.Code)
 		}
 	}
-	if len(a.service.State.Peers) != 5 {
+	if len(a.service.List()) != 5 {
 		t.Fatal("unauthorized request changed devices")
 	}
 }
@@ -153,7 +155,7 @@ func TestAccountChangesTransferRevocationAndRootProtection(t *testing.T) {
 	if w = request(a, "PUT", "/api/accounts/"+user.ID, accountBody(transferred), c1, "test-csrf", origin); w.Code != 404 {
 		t.Fatal("old admin retained control")
 	}
-	user, _ = a.service.Store.Account(user.ID)
+	user, _ = a.store.Account(user.ID)
 	cu = accountSession(a, user.ID)
 	admin2.Enabled = false
 	w = request(a, "PUT", "/api/accounts/"+admin2.ID, accountBody(admin2), root, "test-csrf", origin)
@@ -170,7 +172,7 @@ func TestAccountChangesTransferRevocationAndRootProtection(t *testing.T) {
 			t.Fatal("blocked account logged in", w.Code)
 		}
 	}
-	admin2, _ = a.service.Store.Account(admin2.ID)
+	admin2, _ = a.store.Account(admin2.ID)
 	admin2.Enabled = true
 	if w = request(a, "PUT", "/api/accounts/"+admin2.ID, accountBody(admin2), root, "test-csrf", origin); w.Code != 200 {
 		t.Fatal(w.Code)
@@ -181,7 +183,7 @@ func TestAccountChangesTransferRevocationAndRootProtection(t *testing.T) {
 	if w = request(a, "POST", "/api/login", `{"login":"user1","password":"account-test-password"}`, nil, "", origin); w.Code != 200 {
 		t.Fatal("user cannot log in after unblock", w.Code)
 	}
-	initial, _ := a.service.Store.Account(model.BootstrapAccountID)
+	initial, _ := a.store.Account(model.BootstrapAccountID)
 	initial.Enabled = false
 	if w = request(a, "PUT", "/api/accounts/"+initial.ID, accountBody(initial), root, "test-csrf", origin); w.Code != 400 {
 		t.Fatal("root blocked")

@@ -1,6 +1,7 @@
 package network
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -61,5 +62,24 @@ func TestBlockedAccountsAreAbsentFromPolicy(t *testing.T) {
 	runtime := s.Runtime()
 	if runtime.Peers[1].Enabled || !s.Peers[1].Enabled {
 		t.Fatal("suspension changed desired device switch")
+	}
+}
+
+func TestPolicyRenderingDoesNotMutateProtectedAddresses(t *testing.T) {
+	state, err := model.NewState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	addresses := []string{"192.0.2.9", "192.0.2.1", "192.0.2.9"}
+	n := Network{Config: config.Config{PanelPort: 8881}, WAN4: "wan", protected4: slices.Clone(addresses)}
+	first := n.render(state)
+	if !slices.Equal(n.protected4, addresses) {
+		t.Fatal("rendering mutated prepared addresses")
+	}
+	if n.render(state) != first {
+		t.Fatal("policy rendering is not repeatable")
+	}
+	if !strings.Contains(first, "elements = { 192.0.2.1, 192.0.2.9 }") {
+		t.Fatal("protected addresses are not sorted and deduplicated")
 	}
 }

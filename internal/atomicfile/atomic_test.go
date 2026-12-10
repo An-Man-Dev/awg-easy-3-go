@@ -1,4 +1,4 @@
-package store
+package atomicfile
 
 import (
 	"awg-panel/internal/model"
@@ -16,7 +16,7 @@ func TestAtomicReadersNeverObservePartialJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(s)
-	if err = AtomicWrite(path, b, 0600); err != nil {
+	if err = Write(path, b, 0600); err != nil {
 		t.Fatal(err)
 	}
 	var wg sync.WaitGroup
@@ -27,7 +27,7 @@ func TestAtomicReadersNeverObservePartialJSON(t *testing.T) {
 		for i := 0; i < 40; i++ {
 			s.Peers[0].Name = "Updated"
 			data, _ := json.Marshal(s)
-			if err := AtomicWrite(path, data, 0600); err != nil {
+			if err := Write(path, data, 0600); err != nil {
 				errs <- err
 				return
 			}
@@ -58,12 +58,12 @@ func TestAtomicReadersNeverObservePartialJSON(t *testing.T) {
 	}
 }
 
-func TestAtomicCreatePreservesExistingKey(t *testing.T) {
+func TestCreatePreservesExistingKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "totp.key")
-	if err := AtomicCreate(path, []byte("original"), 0600); err != nil {
+	if err := Create(path, []byte("original"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := AtomicCreate(path, []byte("replacement"), 0600); !os.IsExist(err) {
+	if err := Create(path, []byte("replacement"), 0600); !os.IsExist(err) {
 		t.Fatalf("expected existing file error, got %v", err)
 	}
 	got, err := os.ReadFile(path)

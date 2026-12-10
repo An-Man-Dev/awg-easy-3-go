@@ -23,9 +23,12 @@ func TestOneTimeIssuanceAndPurgeKeepOnlyRequiredSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Service{Store: st, State: state, Network: &network.Network{}, Config: config.Config{Host: "vpn.example.com", Port: 51820}}
-	preview := s.KeyPolicy()
-	off, err := s.UpdateKeyPolicy(model.KeyPolicy{Revision: preview.Revision, Retain: false})
+	s := &Service{store: st, state: state, network: &network.Network{}, config: config.Config{Host: "vpn.example.com", Port: 51820}}
+	preview, err := s.KeyPolicyFor(model.BootstrapAccountID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	off, err := s.UpdateKeyPolicy(model.BootstrapAccountID, model.KeyPolicy{Revision: preview.Revision, Retain: false})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,14 +49,14 @@ func TestOneTimeIssuanceAndPurgeKeepOnlyRequiredSecrets(t *testing.T) {
 	if err = st.Save(next); err != nil {
 		t.Fatal(err)
 	}
-	s.State = next
+	s.state = next
 	if _, err = s.ExportSnapshot(p.ID); err == nil {
 		t.Fatal("transient profile re-exportable")
 	}
-	if _, err = s.PurgeKeys(preview.Revision, preview.DeleteVersion); !errors.Is(err, store.ErrSettingsConflict) {
+	if _, err = s.PurgeKeys(model.BootstrapAccountID, preview.Revision, preview.DeleteVersion); !errors.Is(err, store.ErrSettingsConflict) {
 		t.Fatal("stale deletion accepted")
 	}
-	if count, err := s.PurgeKeys(off.Revision, off.DeleteVersion); err != nil || count != 1 {
+	if count, err := s.PurgeKeys(model.BootstrapAccountID, off.Revision, off.DeleteVersion); err != nil || count != 1 {
 		t.Fatal("confirmed purge failed")
 	}
 	if _, err = s.ExportSnapshot(state.Peers[0].ID); err == nil {
@@ -69,11 +72,11 @@ func TestOneTimeIssuanceAndPurgeKeepOnlyRequiredSecrets(t *testing.T) {
 	if err = st.Save(next); err != nil {
 		t.Fatal(err)
 	}
-	s.State = next
+	s.state = next
 	if _, _, err = s.prepareIssue(p.ID, "", "", keyVersion(p)); !errors.Is(err, ErrKeyConflict) {
 		t.Fatal("stale rotation accepted")
 	}
-	on, err := s.UpdateKeyPolicy(model.KeyPolicy{Revision: off.Revision, Retain: true})
+	on, err := s.UpdateKeyPolicy(model.BootstrapAccountID, model.KeyPolicy{Revision: off.Revision, Retain: true})
 	if err != nil || on.StoredKeys != 0 {
 		t.Fatal("retention restored deleted keys")
 	}

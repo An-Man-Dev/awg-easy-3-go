@@ -18,7 +18,7 @@ func TestApplicationFailurePersistsWithoutSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	s := &Service{Store: st}
+	s := &Service{store: st}
 	s.InitializeApplicationStatus()
 	s.ApplicationApplied()
 	s.ApplicationFailed()
@@ -33,7 +33,7 @@ func TestApplicationFailurePersistsWithoutSecrets(t *testing.T) {
 	if strings.Contains(string(data), "privateKey") || strings.Contains(string(data), "state") {
 		t.Fatal("unexpected operational persistence")
 	}
-	restarted := &Service{Store: st}
+	restarted := &Service{store: st}
 	restarted.InitializeApplicationStatus()
 	restarted.ApplicationApplied()
 	recovered := restarted.ApplicationStatus()
@@ -55,9 +55,9 @@ func TestReapplyRejectsBusyAndFailureKeepsCommittedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := config.Config{Host: "192.0.2.1", Port: 51820, PanelPort: 8881}
-	s := &Service{Store: st, State: state, Config: c, Network: &network.Network{Config: c}, Fatal: make(chan error, 1)}
+	s := &Service{store: st, state: state, config: c, network: &network.Network{Config: c}, fatal: make(chan error, 1)}
 	s.mu.Lock()
-	if err = s.Reapply(context.Background()); err == nil {
+	if err = s.Reapply(context.Background(), model.BootstrapAccountID); err == nil {
 		t.Fatal("busy service accepted retry")
 	}
 	s.mu.Unlock()
@@ -66,7 +66,7 @@ func TestReapplyRejectsBusyAndFailureKeepsCommittedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	if err = s.Reapply(context.Background()); err == nil {
+	if err = s.Reapply(context.Background(), model.BootstrapAccountID); err == nil {
 		t.Fatal("failed apply reported success")
 	}
 	if status := s.ApplicationStatus(); status.State != "error" || !status.Restarting {
@@ -76,7 +76,7 @@ func TestReapplyRejectsBusyAndFailureKeepsCommittedKeys(t *testing.T) {
 	if err != nil || after.PrivateKey != state.PrivateKey || after.Peers[0].PrivateKey != state.Peers[0].PrivateKey {
 		t.Fatal("retry changed keys", err)
 	}
-	if err = s.Reapply(context.Background()); err == nil {
+	if err = s.Reapply(context.Background(), model.BootstrapAccountID); err == nil {
 		t.Fatal("stopping service accepted retry")
 	}
 }

@@ -5,50 +5,47 @@ import (
 	"awg-panel/internal/model"
 	"awg-panel/internal/store"
 	"context"
-	"fmt"
 	"time"
 )
 
-func (s *Service) Addresses() model.Addresses {
+func (s *Service) UpdateAddresses(ctx context.Context, actor string, next model.Addresses) (model.Addresses, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return *s.State.Addresses
-}
-func (s *Service) UpdateAddresses(ctx context.Context, next model.Addresses) (model.Addresses, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.failed {
-		return model.Addresses{}, fmt.Errorf("service is stopping")
-	}
-	if err := next.Validate(); err != nil {
+	if err := s.requireSuperadminLocked(actor); err != nil {
 		return model.Addresses{}, err
 	}
-	if next.Revision != s.State.Addresses.Revision {
+	if s.failed {
+		return model.Addresses{}, unavailable("service is stopping")
+	}
+	if err := next.Validate(); err != nil {
+		return model.Addresses{}, invalid(err)
+	}
+	if next.Revision != s.state.Addresses.Revision {
 		return model.Addresses{}, store.ErrSettingsConflict
 	}
 	next.PanelOrigin, _ = config.PublicOrigin(next.PanelOrigin)
-	proposed := s.Config
+	proposed := s.config
 	proposed.Host = next.VPNHost
 	proposed.PublicOrigin = next.PanelOrigin
 	apply, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	prepared, err := s.Network.PrepareAddresses(apply, proposed)
+	prepared, err := s.network.PrepareAddresses(apply, proposed)
 	if err != nil {
-		return model.Addresses{}, fmt.Errorf("addresses could not be resolved; no changes saved")
+		return model.Addresses{}, invalidMessage("addresses could not be resolved; no changes saved")
 	}
 	s.ApplicationStarted()
 	expected := next.Revision
 	next.Revision++
-	if err = s.Store.SaveAddresses(next, expected); err != nil {
+	if err = s.store.SaveAddresses(next, expected); err != nil {
 		s.fail(err)
-		return model.Addresses{}, fmt.Errorf("addresses could not be committed; service is stopping")
+		return model.Addresses{}, unavailable("addresses could not be committed; service is stopping")
 	}
-	s.State.Addresses = &next
-	s.Config = proposed
+	s.state.Addresses = &next
+	s.config = proposed
 	s.observationOK = false
-	if err = s.Network.ApplyAddresses(apply, s.State, prepared); err != nil {
+	if err = s.network.ApplyAddresses(apply, s.state, prepared); err != nil {
 		s.fail(err)
-		return model.Addresses{}, fmt.Errorf("addresses saved but network apply failed; service is restarting")
+		return model.Addresses{}, unavailable("addresses saved but network apply failed; service is restarting")
 	}
 	s.ApplicationApplied()
 	return next, nil

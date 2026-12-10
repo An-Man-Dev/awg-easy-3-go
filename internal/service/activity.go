@@ -21,7 +21,7 @@ func (s *Service) LoadObservations() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var err error
-	s.observations, err = s.Store.Observations()
+	s.observations, err = s.store.Observations()
 	return err
 }
 func (s *Service) activity(id string, enabled bool, now time.Time) Activity {
@@ -56,7 +56,7 @@ func (s *Service) recordObservations(sample map[string]time.Time, now time.Time)
 	s.observationOK = false
 	changed := map[string]time.Time{}
 	live := map[string]time.Time{}
-	for _, p := range s.State.Peers {
+	for _, p := range s.state.Peers {
 		if !p.Enabled || p.AccountBlocked {
 			continue
 		}
@@ -69,7 +69,7 @@ func (s *Service) recordObservations(sample map[string]time.Time, now time.Time)
 			changed[p.ID] = last
 		}
 	}
-	if err := s.Store.SaveObservations(changed); err != nil {
+	if err := s.store.SaveObservations(changed); err != nil {
 		return err
 	}
 	if s.observations == nil {
@@ -92,7 +92,7 @@ func (s *Service) Observe(ctx context.Context) {
 			return
 		}
 		wasAvailable := s.observationOK
-		sample, err := s.Network.LatestHandshakes(ctx)
+		sample, err := s.network.LatestHandshakes(ctx)
 		if err == nil {
 			err = s.recordObservations(sample, time.Now().UTC())
 		}

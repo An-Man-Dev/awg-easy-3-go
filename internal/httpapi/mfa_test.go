@@ -25,12 +25,12 @@ func totpAt(secret string, now time.Time) string {
 	o := sum[19] & 15
 	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(sum[o:o+4])&0x7fffffff)%1000000)
 }
-func mfaRequest(a *API, method, path string, body any, cookie *http.Cookie) *httptest.ResponseRecorder {
+func mfaRequest(a *apiFixture, method, path string, body any, cookie *http.Cookie) *httptest.ResponseRecorder {
 	// Isolate per-account second-factor throttling from the existing IP limiter.
-	a.mu.Lock()
-	a.limits = map[string]bucket{}
-	a.global = bucket{}
-	a.mu.Unlock()
+	a.access.mu.Lock()
+	a.access.limits = map[string]bucket{}
+	a.access.global = bucket{}
+	a.access.mu.Unlock()
 	encoded, _ := json.Marshal(body)
 	return request(a, method, path, string(encoded), cookie, "test-csrf", "http://10.8.0.1:8881")
 }
@@ -44,7 +44,7 @@ func responseCookie(t *testing.T, w *httptest.ResponseRecorder, name string) *ht
 	t.Fatalf("missing %s cookie (HTTP %d)", name, w.Code)
 	return nil
 }
-func enableHTTP(t *testing.T, a *API, cookie *http.Cookie) (string, []string) {
+func enableHTTP(t *testing.T, a *apiFixture, cookie *http.Cookie) (string, []string) {
 	t.Helper()
 	w := mfaRequest(a, "POST", "/api/account/totp/setup", map[string]any{"password": "test-password-12345"}, cookie)
 	if w.Code != 200 {
@@ -58,7 +58,7 @@ func enableHTTP(t *testing.T, a *API, cookie *http.Cookie) (string, []string) {
 	if err := json.Unmarshal(w.Body.Bytes(), &setup); err != nil || setup.QR == "" || setup.URI == "" {
 		t.Fatal("incomplete setup")
 	}
-	status, _ := a.service.Store.MFAStatus(model.BootstrapAccountID)
+	status, _ := a.store.MFAStatus(model.BootstrapAccountID)
 	if status.Enabled {
 		t.Fatal("enabled before confirmation")
 	}
@@ -113,7 +113,7 @@ func TestMFALoginChallengeAndPasswordRevocation(t *testing.T) {
 	if w = mfaRequest(a, "POST", "/api/login/verify", map[string]any{"code": codes[1]}, challenge); w.Code != 401 {
 		t.Fatal("challenge reused")
 	}
-	status, _ := a.service.Store.MFAStatus(model.BootstrapAccountID)
+	status, _ := a.store.MFAStatus(model.BootstrapAccountID)
 	if status.RecoveryRemaining != 9 {
 		t.Fatal("stale challenge consumed another code")
 	}
@@ -145,9 +145,9 @@ func TestMFAExpiryCSRFAndSessionRevocation(t *testing.T) {
 	secret, codes := enableHTTP(t, a, root)
 	w := mfaRequest(a, "POST", "/api/login", map[string]any{"password": "test-password-12345"}, nil)
 	challenge := responseCookie(t, w, "awg_challenge")
-	c := a.challenges[challenge.Value]
+	c := a.access.challenges[challenge.Value]
 	c.Expires = time.Now().Add(-time.Minute)
-	a.challenges[challenge.Value] = c
+	a.access.challenges[challenge.Value] = c
 	if w = mfaRequest(a, "POST", "/api/login/verify", map[string]any{"code": codes[0]}, challenge); w.Code != 401 {
 		t.Fatal("expired challenge accepted")
 	}
@@ -161,7 +161,7 @@ func TestMFAExpiryCSRFAndSessionRevocation(t *testing.T) {
 	if w = mfaRequest(a, "GET", "/api/session", nil, root); w.Code != 401 {
 		t.Fatal("self session survived revoke")
 	}
-	status, _ := a.service.Store.MFAStatus(model.BootstrapAccountID)
+	status, _ := a.store.MFAStatus(model.BootstrapAccountID)
 	if !status.Enabled || status.RecoveryRemaining != 10 {
 		t.Fatal("failed requests changed MFA")
 	}
@@ -172,7 +172,7 @@ func TestAdminResetMFAAuthorizationAndPendingChallenges(t *testing.T) {
 	other := accountFixture(t, a, "other", "admin", "")
 	user := accountFixture(t, a, "member", "user", manager.ID)
 	const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
-	codes, err := a.service.Store.EnableMFA(user.ID, user.Revision, secret, "287082", time.Unix(59, 0))
+	codes, err := a.store.EnableMFA(user.ID, user.Revision, secret, "287082", time.Unix(59, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestAdminResetMFAAuthorizationAndPendingChallenges(t *testing.T) {
 	if w = mfaRequest(a, "POST", "/api/login/verify", map[string]any{"code": codes[0]}, pending); w.Code != 401 {
 		t.Fatal("target challenge survived admin reset")
 	}
-	status, _ := a.service.Store.MFAStatus(user.ID)
+	status, _ := a.store.MFAStatus(user.ID)
 	if status.Enabled || status.RecoveryRemaining != 0 {
 		t.Fatal("reset left recovery codes")
 	}

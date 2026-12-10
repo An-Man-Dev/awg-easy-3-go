@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"net/netip"
 	"sync"
@@ -14,15 +13,17 @@ import (
 	"awg-panel/internal/store"
 )
 
+// Service owns runtime configuration and serializes changes to durable and
+// network state. Construct it with New; it must not be copied after first use.
 type Service struct {
 	mu             sync.Mutex
 	applicationMu  sync.Mutex
 	application    ApplicationStatus
-	State          model.State
-	Store          *store.Store
-	Network        *network.Network
-	Config         config.Config
-	Fatal          chan error
+	state          model.State
+	store          *store.Store
+	network        *network.Network
+	config         config.Config
+	fatal          chan error
 	failed         bool
 	observations   map[string]time.Time
 	liveHandshakes map[string]time.Time
@@ -47,10 +48,15 @@ type View struct {
 func (s *Service) List() []View {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := make([]View, 0, len(s.State.Peers))
-	for _, p := range s.State.Peers {
+	return s.listLocked()
+}
+
+// Caller holds mu so ownership and device observations belong to one read.
+func (s *Service) listLocked() []View {
+	out := make([]View, 0, len(s.state.Peers))
+	for _, p := range s.state.Peers {
 		v := View{OwnerID: p.OwnerID, AccountBlocked: p.AccountBlocked, ID: p.ID, Name: p.Name, Group: p.Group, Enabled: p.Enabled, Address4: p.Address4(), CreatedAt: p.CreatedAt, StoredPrivateKey: p.PrivateKey != "", KeyVersion: keyVersion(p), Activity: s.activity(p.ID, p.Enabled && !p.AccountBlocked, time.Now())}
-		if s.Network.IPv6 {
+		if s.network.IPv6 {
 			v.Address6 = p.Address6()
 		}
 		out = append(out, v)
@@ -60,8 +66,8 @@ func (s *Service) List() []View {
 func (s *Service) Home(ip netip.Addr) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, p := range s.State.Peers {
-		if p.Enabled && !p.AccountBlocked && p.Group == "home" && (ip.String() == p.Address4() || (s.Network.IPv6 && ip.String() == p.Address6())) {
+	for _, p := range s.state.Peers {
+		if p.Enabled && !p.AccountBlocked && p.Group == "home" && (ip.String() == p.Address4() || (s.network.IPv6 && ip.String() == p.Address6())) {
 			return true
 		}
 	}
@@ -71,10 +77,10 @@ func (s *Service) fail(err error) {
 	s.failed = true
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	_ = s.Network.Down(ctx)
+	_ = s.network.Down(ctx)
 	s.ApplicationFailed()
 	select {
-	case s.Fatal <- err:
+	case s.fatal <- err:
 	default:
 	}
 }
@@ -85,15 +91,15 @@ func (s *Service) ChangeFor(ctx context.Context, actor, id, name, group string, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.failed {
-		return fmt.Errorf("network is unavailable")
+		return unavailable("network is unavailable")
 	}
 	if !s.canAccessDevice(actor, id) {
 		return ErrAccess
 	}
-	next := s.State
-	next.Peers = append([]model.Peer{}, s.State.Peers...)
+	next := s.state
+	next.Peers = append([]model.Peer{}, s.state.Peers...)
 	if id == "" {
-		return fmt.Errorf("use device issuance to create a device")
+		return invalidMessage("use device issuance to create a device")
 	} else {
 		found := false
 		for i, p := range next.Peers {
@@ -118,7 +124,7 @@ func (s *Service) ChangeFor(ctx context.Context, actor, id, name, group string, 
 			break
 		}
 		if !found {
-			return fmt.Errorf("device not found")
+			return notFound("device not found")
 		}
 	}
 	action := "device.update"
@@ -131,17 +137,17 @@ func (s *Service) ChangeFor(ctx context.Context, actor, id, name, group string, 
 // Caller holds mu. Device identity and secret removal are one SQLite transaction.
 func (s *Service) commitPeers(ctx context.Context, next model.State, audit store.AuditRecord) error {
 	if err := model.Validate(next); err != nil {
-		return err
+		return invalid(err)
 	}
 	if err := reachableHome(next); err != nil {
 		return err
 	}
 	s.ApplicationStarted()
-	if err := s.Store.SaveAudited(next, audit); err != nil {
+	if err := s.store.SaveAudited(next, audit); err != nil {
 		s.fail(err)
-		return fmt.Errorf("state could not be committed; service is stopping")
+		return unavailable("state could not be committed; service is stopping")
 	}
-	for _, old := range s.State.Peers {
+	for _, old := range s.state.Peers {
 		unchanged := false
 		for _, p := range next.Peers {
 			if p.ID == old.ID && p.PublicKey == old.PublicKey {
@@ -154,13 +160,13 @@ func (s *Service) commitPeers(ctx context.Context, next model.State, audit store
 			delete(s.liveHandshakes, old.ID)
 		}
 	}
-	s.State = next
+	s.state = next
 	s.observationOK = false
 	apply, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if err := s.Network.Apply(apply, next); err != nil {
+	if err := s.network.Apply(apply, next); err != nil {
 		s.fail(err)
-		return fmt.Errorf("state saved but network apply failed; service is restarting")
+		return unavailable("state saved but network apply failed; service is restarting")
 	}
 	s.ApplicationApplied()
 	return nil
@@ -172,62 +178,36 @@ type ExportSnapshot struct {
 	Version string `json:"version"`
 }
 
-func (s *Service) ExportSnapshot(id string) (ExportSnapshot, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.failed {
-		return ExportSnapshot{}, fmt.Errorf("service is stopping")
+func (s *Service) settingsLocked() model.Settings {
+	if s.state.Settings == nil {
+		return model.DefaultSettings(s.network.IPv6)
 	}
-	for _, p := range s.State.Peers {
-		if p.ID != id {
-			continue
-		}
-		if p.PrivateKey == "" {
-			return ExportSnapshot{}, fmt.Errorf("client private key is not stored; configuration cannot be exported")
-		}
-		return s.snapshot(p)
-	}
-	return ExportSnapshot{}, fmt.Errorf("device not found")
-}
-func (s *Service) Export(id string, link bool) (string, error) {
-	snapshot, err := s.ExportSnapshot(id)
-	if err != nil {
-		return "", err
-	}
-	if link {
-		return snapshot.Link, nil
-	}
-	return snapshot.Config, nil
-}
-func (s *Service) Settings() model.Settings {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.State.Settings == nil {
-		return model.DefaultSettings(s.Network.IPv6)
-	}
-	result := *s.State.Settings
+	result := *s.state.Settings
 	result.Client = result.Client.Clone()
 	return result
 }
-func (s *Service) UpdateSettings(next model.Settings) (model.Settings, error) {
+func (s *Service) UpdateSettings(actor string, next model.Settings) (model.Settings, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.failed {
-		return model.Settings{}, fmt.Errorf("service is stopping")
+	if err := s.requireSuperadminLocked(actor); err != nil {
+		return model.Settings{}, err
 	}
-	if s.State.Settings == nil || next.Revision != s.State.Settings.Revision {
+	if s.failed {
+		return model.Settings{}, unavailable("service is stopping")
+	}
+	if s.state.Settings == nil || next.Revision != s.state.Settings.Revision {
 		return model.Settings{}, store.ErrSettingsConflict
 	}
 	if err := next.Validate(); err != nil {
-		return model.Settings{}, err
+		return model.Settings{}, invalid(err)
 	}
 	expected := next.Revision
 	next.Revision++
 	next.Client = next.Client.Clone()
-	if err := s.Store.SaveSettings(next, expected); err != nil {
+	if err := s.store.SaveSettings(next, expected); err != nil {
 		return model.Settings{}, err
 	}
-	s.State.Settings = &next
+	s.state.Settings = &next
 	result := next
 	result.Client = result.Client.Clone()
 	return result, nil
@@ -236,9 +216,9 @@ func (s *Service) Healthy(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.failed {
-		return fmt.Errorf("service is stopping")
+		return unavailable("service is stopping")
 	}
-	err := s.Network.Healthy(ctx)
+	err := s.network.Healthy(ctx)
 	if err != nil {
 		s.setApplication("error", false)
 	} else if status := s.ApplicationStatus(); status.State == "error" && !status.Restarting {
@@ -255,7 +235,7 @@ func (s *Service) Watch(ctx context.Context) {
 			return
 		case <-t.C:
 			s.mu.Lock()
-			repaired, err := s.Network.Reconcile(ctx, s.State)
+			repaired, err := s.network.Reconcile(ctx, s.state)
 			if err != nil {
 				s.fail(err)
 			} else if repaired {

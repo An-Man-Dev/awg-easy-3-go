@@ -1,6 +1,7 @@
 package store
 
 import (
+	"awg-panel/internal/atomicfile"
 	"awg-panel/internal/model"
 	"bytes"
 	"errors"
@@ -51,7 +52,7 @@ func TestRealFilesystemFull(t *testing.T) {
 		t.Fatal("expected real ENOSPC on bounded filesystem", err)
 	}
 	keyPath := filepath.Join(dir, "new.key")
-	if err = AtomicCreate(keyPath, block[:32], 0600); err == nil {
+	if err = atomicfile.Create(keyPath, block[:32], 0600); err == nil {
 		t.Fatal("key creation succeeded on full filesystem")
 	}
 	if _, err = os.Stat(keyPath); !os.IsNotExist(err) {
@@ -76,7 +77,7 @@ func TestRealFilesystemFull(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatal("full disk changed committed state", err)
 	}
-	if err = AtomicCreate(keyPath, block[:32], 0600); err != nil {
+	if err = atomicfile.Create(keyPath, block[:32], 0600); err != nil {
 		t.Fatal("retry after freeing space", err)
 	}
 }

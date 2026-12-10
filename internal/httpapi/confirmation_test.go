@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func proofRequest(a *API, method, path, body string, cookie *http.Cookie, password, code string) *httptest.ResponseRecorder {
+func proofRequest(a *apiFixture, method, path, body string, cookie *http.Cookie, password, code string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.RemoteAddr = "10.8.0.2:12345"
 	r.Header.Set("Origin", "http://10.8.0.1:8881")

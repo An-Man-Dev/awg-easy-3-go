@@ -25,13 +25,13 @@ func TestImportFailureKeepsDurableInitialState(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := config.Config{Host: "192.0.2.1", Port: 51820, PanelPort: 8881}
-	s := &Service{Store: st, State: state, Config: c, Network: &network.Network{Config: c}, Fatal: make(chan error, 1)}
+	s := &Service{store: st, state: state, config: c, network: &network.Network{Config: c}, fatal: make(chan error, 1)}
 	snapshot, err := st.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
 	snapshot.Requirements = s.requirements()
-	fingerprint, err := s.CheckImport(snapshot)
+	fingerprint, err := s.CheckImport(model.BootstrapAccountID, snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestImportFailureKeepsDurableInitialState(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	if err = s.ImportArchive(context.Background(), snapshot, fingerprint); err == nil || !s.failed {
+	if err = s.ImportArchive(context.Background(), model.BootstrapAccountID, snapshot, fingerprint); err == nil || !s.failed {
 		t.Fatal("failed network and rollback did not stop service", err)
 	}
 	after, err := st.ImportFingerprint()
@@ -49,7 +49,7 @@ func TestImportFailureKeepsDurableInitialState(t *testing.T) {
 		t.Fatal("database did not roll back", err)
 	}
 	select {
-	case <-s.Fatal:
+	case <-s.fatal:
 	default:
 		t.Fatal("restart not requested")
 	}
