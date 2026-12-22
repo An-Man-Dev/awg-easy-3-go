@@ -6,8 +6,9 @@ export LC_ALL=C
 REPO_URL="https://github.com/An-Man-Dev/awg-easy-3-go.git"
 PROD_BRANCH="main"
 INSTALL_DIR="/opt/awg-panel"
-IMAGE="awg-panel:local"
+IMAGE="awg-panel:release-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 DEV_MODE=false
+REMOVE_SOURCE=false
 UPDATE=false
 CONFIG_FILE=""
 BUILD_TMP=""
@@ -15,6 +16,9 @@ STAGED_WEB=""
 OLD_WEB=""
 SWAPPED=false
 SUCCESS=false
+ROLLBACK_DIR=""
+RUNTIME_CHANGED=false
+EXISTING=false
 SOURCE_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 START_SOURCE="$SOURCE_DIR"
 
@@ -39,13 +43,49 @@ chmod 700 "$INSTALL_DIR"
 exec 9>"$INSTALL_DIR/.install.lock"
 flock -n 9 || die 'Another installation is in progress.'
 
+if [[ "$UPDATE" == true || -f "$INSTALL_DIR/docker-compose.yml" ]]; then
+  EXISTING=true
+  [[ -s "$INSTALL_DIR/data/panel.db" ]] || die 'Existing database missing or empty. Check the data mount before updating.'
+fi
+
 cleanup() {
-  local status=$?
-  if [[ "$SWAPPED" == true && "$SUCCESS" != true && -n "$OLD_WEB" ]]; then
-    ln -s "$OLD_WEB" "$INSTALL_DIR/.web-rollback-$$"
-    mv -Tf "$INSTALL_DIR/.web-rollback-$$" "$INSTALL_DIR/web"
-    say 'Previous web release restored. State and keys have been retained.' >&2
+  local status=$? rollback_failed=false file
+  # Recovery must attempt every component even when an individual command fails.
+  set +e
+  if [[ "$SWAPPED" == true && "$SUCCESS" != true ]]; then
+    if [[ "$RUNTIME_CHANGED" == true ]]; then
+      (cd "$INSTALL_DIR" && docker compose down --timeout 20) || rollback_failed=true
+    fi
+    for file in docker-compose.yml install.conf admin-password install.sh; do
+      if [[ "$EXISTING" == false && "$RUNTIME_CHANGED" == true && ( "$file" == admin-password || "$file" == install.conf ) ]]; then
+        continue
+      fi
+      if [[ -f "$ROLLBACK_DIR/$file" ]]; then
+        cp -p "$ROLLBACK_DIR/$file" "$INSTALL_DIR/.$file-rollback-$$" &&
+          mv -f "$INSTALL_DIR/.$file-rollback-$$" "$INSTALL_DIR/$file" || rollback_failed=true
+      else
+        rm -f -- "$INSTALL_DIR/$file" || rollback_failed=true
+      fi
+    done
+    if [[ -n "$OLD_WEB" ]]; then
+      ln -s "$OLD_WEB" "$INSTALL_DIR/.web-rollback-$$" &&
+        mv -Tf "$INSTALL_DIR/.web-rollback-$$" "$INSTALL_DIR/web" || rollback_failed=true
+    else
+      rm -f -- "$INSTALL_DIR/web" || rollback_failed=true
+    fi
+    if [[ "$RUNTIME_CHANGED" == true && -f "$ROLLBACK_DIR/docker-compose.yml" ]]; then
+      (cd "$INSTALL_DIR" && docker compose up -d --force-recreate --wait --wait-timeout 90) || rollback_failed=true
+    fi
+    if [[ "$rollback_failed" == true ]]; then
+      say "Automatic component rollback failed; saved installation files: $ROLLBACK_DIR" >&2
+    else
+      if [[ "$EXISTING" == false && "$RUNTIME_CHANGED" == true ]]; then
+        say "Startup failed. Keep $INSTALL_DIR/admin-password and install.conf for the next attempt." >&2
+      fi
+      say 'Previous installation components restored. Database was not rolled back.' >&2
+    fi
   fi
+  if [[ -n "$ROLLBACK_DIR" && "$rollback_failed" == false ]]; then rm -rf -- "$ROLLBACK_DIR"; fi
   if [[ -n "$BUILD_TMP" && "$BUILD_TMP" == /tmp/awg-build-* && -d "$BUILD_TMP" ]]; then rm -rf -- "$BUILD_TMP"; fi
   exit "$status"
 }
@@ -107,6 +147,11 @@ prompt AWG_IPV6_MODE 'IPv6 mode: auto / nat66 / disabled' 'auto'
 : "${AWG_MEMORY_LIMIT:=256m}"
 # The generated bridge has a fixed host gateway, suitable for a host Caddy process.
 if [[ ! -v AWG_TRUSTED_PROXIES ]]; then AWG_TRUSTED_PROXIES=172.30.88.1/32; fi
+# On retry, even a fresh checkout or explicit configuration must reuse the
+# credential that may already have initialized SQLite.
+if [[ "$UPDATE" == false && -s "$INSTALL_DIR/admin-password" ]]; then
+  AWG_PASSWORD="$(<"$INSTALL_DIR/admin-password")"
+fi
 if [[ -z "${AWG_PASSWORD:-}" ]]; then
   [[ "$UPDATE" == false ]] || die 'Saved admin password is missing. Restore it before updating.'
   if [[ -t 0 ]]; then
@@ -142,22 +187,35 @@ if [[ -n "$AWG_EXTERNAL_PANEL_BIND" ]]; then
 fi
 [[ -z "$AWG_PUBLIC_ORIGIN" || "$AWG_PUBLIC_ORIGIN" =~ ^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?$ ]] || die 'Public origin must be an HTTPS origin without a trailing slash.'
 
+# A source archive may be unpacked inside another repository on main.
+# Never infer permission to delete from the enclosing checkout.
+production_checkout() {
+  local root ref
+  [[ -d "$SOURCE_DIR/.git" && ! -L "$SOURCE_DIR/.git" ]] || return 1
+  root="$(git -C "$SOURCE_DIR" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [[ "$root" == "$SOURCE_DIR" ]] || return 1
+  ref="$(git -C "$SOURCE_DIR" symbolic-ref --quiet HEAD 2>/dev/null)" || return 1
+  [[ "$ref" == "refs/heads/$PROD_BRANCH" ]] || return 1
+  git -C "$SOURCE_DIR" rev-parse --verify --quiet 'HEAD^{commit}' >/dev/null 2>&1
+}
+
 if [[ "$UPDATE" == true ]]; then
   [[ "$REPO_URL" != *YOUR_USER* ]] || die 'Set REPO_URL in the installed script before using --update.'
   BUILD_TMP="$(mktemp -d /tmp/awg-build-XXXXXX)"
   git clone --depth 1 --branch "$PROD_BRANCH" --single-branch "$REPO_URL" "$BUILD_TMP/source"
   SOURCE_DIR="$BUILD_TMP/source"
+elif production_checkout; then
+  REMOVE_SOURCE=true
+elif [[ -e "$SOURCE_DIR/.git" ]]; then
+  DEV_MODE=true
+  say 'Development or unverified checkout, skipping source cleanup.'
 else
-  if git -C "$SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    # symbolic-ref also works on a newly initialized dev branch with no commits.
-    branch="$(git -C "$SOURCE_DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || printf 'DETACHED')"
-    if [[ "$branch" != "$PROD_BRANCH" ]]; then DEV_MODE=true; say 'Development branch detected, skipping source cleanup'; fi
-  fi
+  say 'No local Git checkout, keeping source directory.'
 fi
 [[ -f "$SOURCE_DIR/go.mod" && -d "$SOURCE_DIR/web" && -f "$SOURCE_DIR/Dockerfile" ]] || die 'The source directory is incomplete.'
 
 # Validate the destructive production path before making installation changes.
-if [[ "$DEV_MODE" == false && "$UPDATE" == false ]]; then
+if [[ "$REMOVE_SOURCE" == true ]]; then
   SOURCE_DIR="$(realpath -- "$SOURCE_DIR")"
   case "$SOURCE_DIR" in /|/home|/root|/tmp|/opt|/usr|/var|/etc|/opt/awg-panel|/opt/awg-panel/*) die 'Refusing source cleanup from a system or installation directory. Use a dedicated clone.' ;; esac
   [[ "$INSTALL_DIR/" != "$SOURCE_DIR/"* ]] || die 'The source directory contains the installation directory.'
@@ -175,6 +233,19 @@ docker build --pull -t "$IMAGE" "$SOURCE_DIR"
 image_size="$(docker image inspect "$IMAGE" --format '{{.Size}}')"
 printf 'Runtime image size: %s bytes (target: less than 45 MiB).\n' "$image_size"
 
+# The candidate cannot initialize or migrate state during this read-only check.
+if [[ "$EXISTING" == true ]]; then
+  label_args=()
+  if [[ -e /sys/fs/selinux/enforce ]]; then
+    context="$(stat -c %C "$INSTALL_DIR/data/panel.db")"
+    level="${context#*:*:*:}"
+    [[ "$level" == s0* ]] || die 'Cannot determine database SELinux level.'
+    label_args=(--security-opt "label=level:$level")
+  fi
+  docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+    "${label_args[@]}" --mount "type=bind,src=$INSTALL_DIR/data,dst=/data,readonly" "$IMAGE" --check-state
+fi
+
 mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/releases"
 chmod 700 "$INSTALL_DIR/data" "$INSTALL_DIR/releases"
 release="web-$(date -u +%Y%m%dT%H%M%SZ)-$$"
@@ -189,9 +260,14 @@ if [[ -L "$INSTALL_DIR/web" ]]; then
 elif [[ -e "$INSTALL_DIR/web" ]]; then
   die 'Existing web path is not a managed symlink. Move it aside before installing.'
 fi
+# Temporary copies cover installation files only, never the database or keys.
+ROLLBACK_DIR="$(mktemp -d "$INSTALL_DIR/.rollback-XXXXXX")"
+for file in docker-compose.yml install.conf admin-password install.sh; do
+  if [[ -f "$INSTALL_DIR/$file" ]]; then cp -p "$INSTALL_DIR/$file" "$ROLLBACK_DIR/$file"; fi
+done
+SWAPPED=true
 ln -s "releases/$release" "$INSTALL_DIR/.web-next-$$"
 mv -Tf "$INSTALL_DIR/.web-next-$$" "$INSTALL_DIR/web"
-SWAPPED=true
 
 config_tmp="$(mktemp "$INSTALL_DIR/.config-XXXXXX")"
 for key in "${keys[@]}"; do printf '%s="%s"\n' "$key" "${!key}" >> "$config_tmp"; done
@@ -203,11 +279,8 @@ chmod 600 "$password_tmp"; sync -f "$password_tmp"; mv -f "$password_tmp" "$INST
 yaml() { local v="${1//\'/\'\'}"; printf "'%s'" "$v"; }
 compose_tmp="$(mktemp "$INSTALL_DIR/.compose-XXXXXX")"
 {
+  printf 'name: awg-panel\nservices:\n  panel:\n    image: %s\n' "$IMAGE"
   cat <<'YAML'
-name: awg-panel
-services:
-  panel:
-    image: awg-panel:local
     restart: unless-stopped
     read_only: true
     init: true
@@ -271,8 +344,13 @@ docker compose config --quiet
 if existing_ipv6="$(docker network inspect awg-panel_vpn --format '{{.EnableIPv6}}' 2>/dev/null)"; then
   if [[ "$existing_ipv6" != "$IPV6_ENABLED" ]]; then
     say 'IPv6 bridge mode changed; recreating the managed network.'
+    RUNTIME_CHANGED=true
     docker compose down --timeout 20
   fi
+fi
+RUNTIME_CHANGED=true
+if [[ "$EXISTING" == false ]]; then
+  docker compose run --rm -T --no-deps panel --initialize
 fi
 docker compose up -d --force-recreate --wait --wait-timeout 90
 
@@ -300,10 +378,14 @@ if [[ "$UPDATE" == false ]]; then
   say 'To explicitly export the first home-device configuration (contains private keys), run:'
   say 'docker compose -f /opt/awg-panel/docker-compose.yml exec -T panel ./awg-panel --bootstrap'
 fi
-if [[ "$DEV_MODE" == false && "$UPDATE" == false ]]; then
+if [[ "$REMOVE_SOURCE" == true ]]; then
   [[ "$PWD" == "$INSTALL_DIR" && "$SOURCE_DIR" == "$START_SOURCE" ]] || die 'Source cleanup path changed unexpectedly.'
-  rm -rf -- "$SOURCE_DIR"
-  say 'Production source directory removed.'
+  if production_checkout; then
+    rm -rf -- "$SOURCE_DIR"
+    say 'Production source directory removed.'
+  else
+    say 'Checkout changed during installation, keeping source directory.'
+  fi
 fi
 say 'Settings: /opt/awg-panel/install.conf'
 say 'State and private keys: /opt/awg-panel/data/panel.db'

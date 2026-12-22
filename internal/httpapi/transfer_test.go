@@ -5,6 +5,7 @@ import (
 	"awg-panel/internal/portable"
 	"bytes"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,16 +13,35 @@ import (
 	"time"
 )
 
-func transferCall(a *apiFixture, path string, body any, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
+type testTransfer struct {
+	Password string `json:"currentPassword"`
+	Code     string `json:"code"`
+	Secret   string `json:"secret"`
+	Mode     string `json:"mode"`
+	Include  bool   `json:"includeClientKeys"`
+
+	Ticket    string              `json:"ticket"`
+	Confirm   bool                `json:"confirm"`
+	Selection *portable.Selection `json:"selection,omitempty"`
+	Archive   []byte              `json:"-"`
+}
+
+func transferCall(a *apiFixture, path string, body testTransfer, cookie *http.Cookie, csrf string) *httptest.ResponseRecorder {
 	a.access.mu.Lock()
 	a.access.limits = map[string]bucket{}
 	a.access.global = bucket{}
 	a.access.mu.Unlock()
 	b, _ := json.Marshal(body)
+	contentType := "application/json"
+	if path != "export" {
+		contentType = transferMediaType
+		b = append(binary.BigEndian.AppendUint32(nil, uint32(len(b))), b...)
+		b = append(b, body.Archive...)
+	}
 	r := httptest.NewRequest("POST", "http://localhost:8881/api/transfer/"+path, bytes.NewReader(b))
 	r.RemoteAddr = "198.51.100.12:12345"
 	r.Header.Set("Origin", "http://localhost:8881")
-	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Content-Type", contentType)
 	r.Header.Set("X-CSRF-Token", csrf)
 	if cookie != nil {
 		r.AddCookie(cookie)
@@ -34,7 +54,7 @@ func TestTransferAuthorizationAndPreviewBinding(t *testing.T) {
 	a := testAPI(t, true)
 	cookie := accountSession(a, model.BootstrapAccountID)
 	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))
-	req := transferRequest{Password: "test-password-12345", Secret: key, Mode: "key", Include: false}
+	req := testTransfer{Password: "test-password-12345", Secret: key, Mode: "key", Include: false}
 	for _, tc := range []struct {
 		cookie *http.Cookie
 		csrf   string
@@ -88,7 +108,7 @@ func TestTransferAuthorizationAndPreviewBinding(t *testing.T) {
 	}
 	ticket := preview()
 	other := accountSession(a, model.BootstrapAccountID)
-	commit := transferRequest{Archive: encrypted, Secret: key, Confirm: true, Ticket: ticket}
+	commit := testTransfer{Archive: encrypted, Secret: key, Confirm: true, Ticket: ticket}
 	if w := transferCall(a, "import", commit, other, "test-csrf"); w.Code != 409 {
 		t.Fatal("ticket shared between sessions", w.Code)
 	}
@@ -135,6 +155,14 @@ func TestTransferBusyBeforeBodyRead(t *testing.T) {
 	defer func() { <-a.transferGate }()
 	r := httptest.NewRequest("POST", "http://localhost:8881/api/transfer/preview", nil)
 	r.Body = unreadableTransferBody{t}
+	w0 := httptest.NewRecorder()
+	a.ServeHTTP(w0, r)
+	if w0.Code != 403 {
+		t.Fatal("origin must precede gate", w0.Code)
+	}
+	r.Header.Set("Origin", "http://localhost:8881")
+	r.Header.Set("X-CSRF-Token", "test-csrf")
+	r.AddCookie(accountSession(a, model.BootstrapAccountID))
 	w := httptest.NewRecorder()
 	a.ServeHTTP(w, r)
 	if w.Code != 429 || w.Header().Get("Retry-After") == "" {
@@ -154,18 +182,18 @@ func TestSelectiveImportBindsInspectionAndChoices(t *testing.T) {
 	a := testAPI(t, true)
 	cookie := accountSession(a, model.BootstrapAccountID)
 	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
-	export := transferCall(a, "export", transferRequest{Password: "test-password-12345", Secret: key, Mode: "key", Include: true}, cookie, "test-csrf")
+	export := transferCall(a, "export", testTransfer{Password: "test-password-12345", Secret: key, Mode: "key", Include: true}, cookie, "test-csrf")
 	if export.Code != 200 {
 		t.Fatal(export.Code)
 	}
-	req := transferRequest{Password: "test-password-12345", Secret: key, Archive: bytes.Clone(export.Body.Bytes())}
+	req := testTransfer{Password: "test-password-12345", Secret: key, Archive: bytes.Clone(export.Body.Bytes())}
 	inspect := transferCall(a, "inspect", req, cookie, "test-csrf")
 	if inspect.Code != 200 {
 		t.Fatal(inspect.Code, inspect.Body.String())
 	}
 	var proof struct{ Ticket string }
 	json.Unmarshal(inspect.Body.Bytes(), &proof)
-	commit := transferRequest{Secret: key, Archive: req.Archive, Confirm: true, Ticket: proof.Ticket}
+	commit := testTransfer{Secret: key, Archive: req.Archive, Confirm: true, Ticket: proof.Ticket}
 	if w := transferCall(a, "import", commit, cookie, "test-csrf"); w.Code != 409 {
 		t.Fatal("inspection used as commit", w.Code)
 	}

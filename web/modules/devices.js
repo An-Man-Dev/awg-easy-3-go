@@ -259,6 +259,9 @@ export function createDevices({
     sharePeerID = result.id;
     shareKeyVersion = result.keyVersion;
     issuedConfig = result.config;
+    const routes = issuedConfig.match(/^AllowedIPs\s*=\s*(.+)$/m)?.[1].split(',').map(route => route.trim()) || [];
+    $('profile-ipv6').hidden = routes.includes('::/0');
+    $('profile-ipv6').textContent = (routes.some(route => route.includes(':')) ? 'No IPv6 default route.' : 'IPv4-only profile.') + ' IPv6 traffic may use your regular connection. Check your client’s traffic blocking settings.';
     $('share-title').textContent = `Connect ${result.name}`;
     $('vpn-link').value = result.link || '';
     $('vpn-link').hidden = !result.link;

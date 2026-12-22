@@ -99,6 +99,18 @@ test('navigation closes the old panel exactly once and preserves parent navigati
   assert.equal(get('accounts-dialog').hidden, false);
 });
 
+test('password confirmation preserves UTF-8 and surrounding spaces in Fetch headers', async t => {
+  const get = dom(t);
+  const confirmation = createConfirmation({ getCurrentPanel: () => 'dashboard', getTargetName: () => 'device', notify() {} });
+  confirmation.init();
+  const pending = confirmation.request('/peers/device', 'DELETE', {}, 'password');
+  const password = '  Пароль с пробелами  ';
+  get('action-proof').value = password;
+  get('action-confirm-form').dispatchEvent(new Event('submit'));
+  const headers = new Headers(await pending);
+  assert.equal(Buffer.from(headers.get('X-Action-Password-Base64'), 'base64').toString('utf8'), password);
+});
+
 test('confirmation restores the form, clears input and rejects on cancellation', async t => {
   const get = dom(t);
   const confirmation = createConfirmation({ getCurrentPanel: () => 'dashboard', getTargetName: () => 'device', notify() {} });
@@ -147,4 +159,18 @@ test('confirmation cannot resend a mutation after the session changes', async ()
   await assert.rejects(api('/peers/device', 'DELETE'), /Session changed/);
   assert.equal(requests, 1);
   assert.equal(proof['X-Action-Password'], '');
+});
+
+test('archive upload frames UTF-8 metadata separately from binary file bytes', async () => {
+  const bytes = Uint8Array.of(0, 255, 13, 10, 128);
+  const api = transport({ fetchRequest: async (_url, options) => {
+    assert.equal(options.headers['Content-Type'], 'application/vnd.awg-panel.transfer');
+    const data = await options.body.arrayBuffer();
+    const length = new DataView(data).getUint32(0);
+    const meta = JSON.parse(new TextDecoder().decode(data.slice(4, 4 + length)));
+    assert.deepEqual(meta, {secret: ' тестовый пароль ', ticket: 'preview'});
+    assert.deepEqual(new Uint8Array(data, 4 + length), bytes);
+    return response(200, {});
+  }});
+  await api('/transfer/import', 'POST', {archive: new Blob([bytes]), secret: ' тестовый пароль ', ticket: 'preview'});
 });

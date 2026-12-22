@@ -5,26 +5,18 @@ package portable
 import (
 	"awg-panel/internal/auth"
 	"awg-panel/internal/model"
-	"bytes"
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/pbkdf2"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base32"
 	"encoding/base64"
-	"encoding/json"
-	"io"
 	"regexp"
 	"strings"
 	"time"
 )
 
-const Version = 2
+const Version = 3
+const MaxAccounts = 4096
 
-const MaxSize = 8 << 20
-const magic = "AWGPACK1"
-const headerSize = 8 + 1 + 16 + 12
+const MaxSize = 64 << 20
 
 type Requirements struct {
 	Protocol  string `json:"protocol"`
@@ -110,7 +102,7 @@ func (s Snapshot) Validate() error {
 	if s.Version != Version || s.CreatedAt.IsZero() || r.Protocol != "amneziawg3" || r.UDPPort < 1 || r.UDPPort > 65535 || r.PanelPort < 1 || r.PanelPort > 65535 || r.Subnet4 != "10.8.0.0/24" || r.Subnet6 != "fd42:8::/64" {
 		return invalid()
 	}
-	if s.State.Settings == nil || s.State.Addresses == nil || s.State.KeyPolicy == nil || len(s.State.Peers) > 253 || len(s.Accounts) == 0 || len(s.Accounts) > 4096 {
+	if s.State.Settings == nil || s.State.Addresses == nil || s.State.KeyPolicy == nil || len(s.State.Peers) > 253 || len(s.Accounts) == 0 || len(s.Accounts) > MaxAccounts {
 		return invalid()
 	}
 	if err := model.Validate(s.State); err != nil {
@@ -155,8 +147,8 @@ func (s Snapshot) Validate() error {
 			return invalid()
 		}
 		if a.MFA != nil {
-			key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(a.MFA.Secret)
-			if err != nil || len(key) != 20 || a.MFA.LastStep < 0 || len(a.MFA.RecoveryHashes) > 10 {
+			canonical, err := auth.CanonicalTOTPSecret(a.MFA.Secret)
+			if err != nil || canonical != a.MFA.Secret || a.MFA.LastStep < 0 || len(a.MFA.RecoveryHashes) > 10 {
 				return invalid()
 			}
 			seen := map[string]bool{}
@@ -210,80 +202,4 @@ func derive(mode byte, secret string, salt []byte) ([]byte, error) {
 		return key, nil
 	}
 	return nil, invalidArchive("unsupported archive encryption mode")
-}
-func Encrypt(s Snapshot, mode, secret string) ([]byte, error) {
-	if err := s.Validate(); err != nil {
-		return nil, err
-	}
-	plain, err := json.Marshal(s)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(plain)
-	if len(plain) > MaxSize-headerSize-16 {
-		return nil, invalidArchive("archive exceeds 8 MiB limit")
-	}
-	header := make([]byte, headerSize)
-	copy(header, magic)
-	switch mode {
-	case "password":
-		header[8] = 1
-	case "key":
-		header[8] = 2
-	default:
-		return nil, invalidArchive("choose password or key encryption")
-	}
-	if _, err = rand.Read(header[9:]); err != nil {
-		return nil, err
-	}
-	key, err := derive(header[8], secret, header[9:25])
-	if err != nil {
-		return nil, err
-	}
-	defer clear(key)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	return gcm.Seal(header, header[25:37], plain, header), nil
-}
-func Decrypt(data []byte, secret string) (Snapshot, error) {
-	var s Snapshot
-	if len(data) > MaxSize || len(data) < headerSize+16 || string(data[:8]) != magic {
-		return s, invalidArchive("unsupported or oversized archive")
-	}
-	key, err := derive(data[8], secret, data[9:25])
-	if err != nil {
-		return s, err
-	}
-	defer clear(key)
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return s, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return s, err
-	}
-	plain, err := gcm.Open(nil, data[25:37], data[37:], data[:37])
-	if err != nil {
-		return s, invalidArchive("cannot decrypt archive: incorrect password/key or damaged file")
-	}
-	defer clear(plain)
-	d := json.NewDecoder(bytes.NewReader(plain))
-	d.DisallowUnknownFields()
-	if err = d.Decode(&s); err != nil {
-		return Snapshot{}, invalidArchive("invalid archive data")
-	}
-	if d.Decode(new(any)) != io.EOF {
-		return Snapshot{}, invalidArchive("invalid archive data")
-	}
-	if err = s.Validate(); err != nil {
-		return Snapshot{}, err
-	}
-	return s, nil
 }

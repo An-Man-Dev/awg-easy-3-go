@@ -104,31 +104,23 @@ func (a *API) verifyLogin(w http.ResponseWriter, r *http.Request) {
 		problem(w, 401, "Sign-in expired; start again with your password")
 		return
 	}
-	c.Attempts++
-	a.access.challenges[cookie.Value] = c
-	a.access.mu.Unlock()
-	// SQLite commits the replay counter or consumed recovery code before a session
-	// can be created. Account revisions invalidate pre-password-reset challenges.
-	if err = a.security.VerifyLoginCode(c.AccountID, c.Revision, strings.TrimSpace(v.Code), time.Now()); err != nil {
+	defer a.access.mu.Unlock()
+	err = a.admitSessionLocked(w, r, c.AccountID, func() error {
+		c.Attempts++
+		a.access.challenges[cookie.Value] = c
+		return a.security.VerifyLoginCode(c.AccountID, c.Revision, strings.TrimSpace(v.Code), time.Now())
+	})
+	if err != nil {
 		if c.Attempts >= 5 || errors.Is(err, store.ErrCredentialsChanged) || errors.Is(err, store.ErrMFADisabled) {
-			a.access.mu.Lock()
 			delete(a.access.challenges, cookie.Value)
-			a.access.mu.Unlock()
 			a.challengeCookie(w, r, "", -1)
 		}
 		mfaProblem(w, err, true)
 		return
 	}
-	a.access.mu.Lock()
-	_, ok = a.access.challenges[cookie.Value]
-	delete(a.access.challenges, cookie.Value)
-	a.access.mu.Unlock()
-	if !ok {
-		problem(w, 401, "Sign-in already completed; start again")
-		return
+	if _, pending := a.access.challenges[cookie.Value]; !pending {
+		a.challengeCookie(w, r, "", -1)
 	}
-	a.challengeCookie(w, r, "", -1)
-	a.newSession(w, r, c.AccountID)
 }
 func (a *API) mfa(w http.ResponseWriter, r *http.Request, sess session) {
 	if r.Method == "GET" && r.URL.Path == "/api/account/totp" {

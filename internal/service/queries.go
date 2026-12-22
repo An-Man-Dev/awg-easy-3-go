@@ -5,6 +5,9 @@ import "awg-panel/internal/store"
 // AuditFor keeps the global-audit permission in the application layer, including
 // for callers other than HTTP. Entries contain field names, never secret values.
 func (s *Service) AuditFor(actor string) ([]store.AuditEntry, error) {
+	return s.AuditPageFor(actor, 0)
+}
+func (s *Service) AuditPageFor(actor string, before int64) ([]store.AuditEntry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	account, err := s.store.Account(actor)
@@ -14,7 +17,7 @@ func (s *Service) AuditFor(actor string) ([]store.AuditEntry, error) {
 	if !account.Active || account.Role != "superadmin" {
 		return nil, ErrAccess
 	}
-	return s.store.Audit()
+	return s.store.AuditBefore(before)
 }
 
 func (s *Service) IPv6Enabled() bool {

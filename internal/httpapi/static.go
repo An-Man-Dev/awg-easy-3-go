@@ -19,9 +19,15 @@ func (a *API) static(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/profile.wasm" || r.URL.Path == "/wasm_exec.js" {
 		name := strings.TrimPrefix(r.URL.Path, "/")
-		data, err := clientassets.Files.ReadFile("bundle/" + name)
+		file, err := clientassets.Files.Open("bundle/" + name)
 		if err != nil {
 			http.NotFound(w, r)
+			return
+		}
+		defer file.Close()
+		data, ok := file.(io.ReadSeeker)
+		if !ok {
+			http.Error(w, "Cannot seek embedded asset", http.StatusInternalServerError)
 			return
 		}
 		if name == "profile.wasm" {
@@ -29,7 +35,7 @@ func (a *API) static(w http.ResponseWriter, r *http.Request) {
 		} else {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		}
-		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+		http.ServeContent(w, r, name, time.Time{}, data)
 		return
 	}
 	files := map[string]string{"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/styles.css": "styles.css", "/logo.svg": "logo.svg", "/favicon.svg": "favicon.svg"}

@@ -14,7 +14,11 @@ Import requires the same password or key. The application does not keep it, so s
 
 Web sessions, the activity log, and device connection history are not included. OS, Docker, Caddy, DNS, and firewall configuration also remain outside the archive and must be prepared separately on the new server.
 
-The maximum file size is 8 MiB. The current archive payload format is v2; v1 archives are not accepted automatically.
+The panel writes v3 archives up to 64 MiB. Older panels cannot open v3 archives. Update the destination before moving your configuration.
+
+Temporary storage uses the panel data volume (`/data` in the container). Leave room for the archive, SQLite updates and the transaction journal. The panel encrypts temporary data before writing it. Uploads get an extra one-time key, even if a plain file is selected by mistake. Storage is released when the request ends. The archive password travels separately in the same request. Use a protected connection and disable request body logging on the reverse proxy.
+
+The browser sends the selected file again for preview and confirmation. For large archives, configure the proxy to accept requests up to 66 MiB including import options.
 
 ## Moving to another server
 
@@ -29,7 +33,7 @@ For a full transfer, both servers must use the same protocol, VPN UDP port, pane
 
 During the switch, avoid having two servers with the same VPN identity serve the same endpoint simultaneously.
 
-You can also import a complete configuration into a panel that is already in use. Full replacement replaces its accounts, devices, settings, and credentials with the archive contents and clears the previous activity log. The destination superadministrator password becomes the password saved in the archive.
+You can also import a complete configuration into a panel that is already in use. Full replacement replaces its accounts, devices, settings, and credentials with the archive contents and preserves the local activity log. The destination superadministrator password becomes the password saved in the archive.
 
 If client private keys were excluded, full replacement will not preserve them on the destination. Installed client profiles may still work if the keys and connection settings remain compatible, but the server will no longer be able to export those complete profiles.
 
@@ -46,6 +50,11 @@ For a partial transfer, choose selective import, upload the archive, and decrypt
 | Device: add / replace | Add a device or replace a target; choose a free VPN address if needed |
 
 Passwords and TOTP are separate selections. Leave them unselected to keep the account’s current credentials. Selecting TOTP replaces both the second-factor settings and recovery codes; if the archived account has no TOTP, this disables it on the destination.
+
+When the account ID and TOTP secret match, the panel keeps the newer TOTP counter and only recovery codes valid in both copies. When replacing an account with a different ID, deselect TOTP if the archive contains recovery codes. Those codes are bound to the source ID. A new server or a different secret cannot establish which codes were spent since export. Regenerate them after migration.
+
+The limit of 4,096 accounts includes the superadministrator. Export / import shows a warning at 90% usage. Selective imports check the resulting account count. Archive size does not restrict account suspension or note edits.
+
 
 A stored client private key is preserved if it matches the imported public key. If the public key changes and the matching private key is absent from the archive, the panel requires separate permission to discard the incompatible stored key.
 

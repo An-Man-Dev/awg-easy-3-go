@@ -3,7 +3,6 @@ export function createAccounts({
   getSession,
   getAccounts,
   setAccounts,
-  deviceName,
   accountDevices,
   openAdminTOTP,
   signedOut,
@@ -163,13 +162,21 @@ export function createAccounts({
         notify('Account deleted.');
       });
     });
-    $('audit').addEventListener('click', () => busy($('audit'), async () => {
-      const entries = await api('/audit');
-      const label = id => getAccounts().find(a => a.id === id)?.login || deviceName(id) || id;
-      $('audit-list').replaceChildren(...entries.map(entry => {
+    let before = 0;
+    async function readAudit(older) {
+      const entries = await api(older ? `/audit?before=${before}` : '/audit');
+      if (!older) $('audit-list').replaceChildren();
+      $('audit-more').hidden = entries.length < 100;
+      before = entries.at(-1)?.id || 0;
+      $('audit-list').append(...entries.map(entry => {
         const row = textElement('article', '', 'account-row');
         const titles = {
           'settings.update': 'Export defaults saved',
+          'login.password.failed': 'Password sign-in failed',
+          'login.mfa.failed': 'Second-factor sign-in failed',
+          'login.succeeded': 'Signed in',
+          'device.export.prepared': 'Device profile prepared for download',
+          'configuration.export.prepared': 'Configuration archive prepared for download',
           'addresses.update': 'Server addresses saved',
           'keys.retention.enable': 'Client key storage enabled',
           'keys.retention.disable': 'Client key storage disabled',
@@ -185,11 +192,15 @@ export function createAccounts({
           panelOrigin: 'Panel address',
           retain: 'Key storage policy'
         };
-        const target = ['settings.update', 'addresses.update'].includes(entry.action) ? entry.target.split(',').map(field => fields[field] || field).join(', ') : entry.action === 'keys.stored.purge' ? `${entry.target} saved keys` : entry.action.startsWith('keys.retention.') ? 'Key storage policy' : label(entry.target);
-        row.append(textElement('strong', titles[entry.action] || entry.action), textElement('p', `${label(entry.actor)} → ${target}`), textElement('p', new Date(entry.at).toLocaleString(), 'small muted'));
+        const target = entry.action.startsWith('login.') && entry.action.endsWith('.failed') && /^\d+$/.test(entry.target) ? `Attempts: ${entry.target}` : ['settings.update', 'addresses.update'].includes(entry.action) ? entry.target.split(',').map(field => fields[field] || field).join(', ') : entry.action === 'keys.stored.purge' ? `${entry.target} saved keys` : entry.action.startsWith('keys.retention.') ? 'Key storage policy' : entry.target;
+        row.append(textElement('strong', titles[entry.action] || entry.action), textElement('p', `${entry.actorLogin ? `${entry.actorLogin} (${entry.actor})` : entry.actor} → ${target}`), textElement('p', new Date(entry.at).toLocaleString(), 'small muted'));
         return row;
       }));
-      if (!entries.length) $('audit-list').append(textElement('p', 'No changes recorded yet.', 'muted'));
+      if (!older && !entries.length) $('audit-list').append(textElement('p', 'No events recorded yet.', 'muted'));
+    }
+    $('audit-more').addEventListener('click', () => busy($('audit-more'), () => readAudit(true)));
+    $('audit').addEventListener('click', () => busy($('audit'), async () => {
+      await readAudit(false);
       closePanel('accounts-dialog');
       openPanel('audit-dialog');
       notify('');

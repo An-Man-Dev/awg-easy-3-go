@@ -22,7 +22,7 @@ test -c /dev/net/tun
 
 ## Интерактивный установщик
 
-Установку из `main` запускайте из отдельного временного клона: после успешного завершения скрипт удалит этот каталог вместе с незакоммиченными файлами. При запуске из другой Git-ветки исходники сохраняются.
+Установку из `main` запускайте из отдельного временного клона: после успешного завершения скрипт удалит этот каталог вместе с незакоммиченными файлами. При установке из ZIP или tar.gz, из другой ветки или при невозможности подтвердить ветку исходники сохраняются.
 
 ```sh
 git clone --branch main --single-branch https://github.com/An-Man-Dev/awg-easy-3-go.git /tmp/awg-panel-src
@@ -82,14 +82,18 @@ chmod 700 secrets
 
 В `.env` задайте `AWG_HOST` и при необходимости другие параметры. Файл пароля должен содержать 12–256 байт. Команды Docker выполняйте от пользователя с доступом к daemon либо через `sudo`.
 
+Выполните `--initialize` только при первой установке, с теми же файлами Compose, что и при запуске. Если база пропала, проверьте том и восстановите данные. Обычный запуск не создаёт новую базу.
+
 ```sh
 docker compose config --quiet
+docker compose run --build --rm -T --no-deps panel --initialize
 docker compose up -d --build --wait
 ```
 
 По умолчанию публикуется только UDP, IPv4. Для внешней панели добавьте overlay:
 
 ```sh
+docker compose -f docker-compose.yml -f compose.external.yml run --build --rm -T --no-deps panel --initialize
 docker compose -f docker-compose.yml -f compose.external.yml up -d --build --wait
 ```
 

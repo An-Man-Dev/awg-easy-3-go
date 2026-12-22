@@ -27,7 +27,7 @@ func setAddresses(input io.Reader, dir string) error {
 		return err
 	}
 	next.PanelOrigin, _ = config.PublicOrigin(next.PanelOrigin)
-	st, err := store.Open(dir)
+	st, err := store.OpenExisting(dir)
 	if err != nil {
 		return err
 	}

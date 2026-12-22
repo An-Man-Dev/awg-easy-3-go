@@ -240,7 +240,7 @@ func ValidateProfile(p map[string]string) error {
 	jmin, _, _ := numberRange(p["Jmin"], 65535)
 	jmax, _, _ := numberRange(p["Jmax"], 65535)
 	if jmin > jmax {
-		return fmt.Errorf("Jmin must not exceed Jmax")
+		return fmt.Errorf("minimum jitter (Jmin) must not exceed Jmax")
 	}
 	sizes := map[uint64]bool{}
 	for i, base := range []uint64{148, 92, 64, 32} {

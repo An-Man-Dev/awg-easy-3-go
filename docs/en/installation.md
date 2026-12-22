@@ -22,7 +22,7 @@ The container runs on a dedicated Docker bridge network. The Compose setting `in
 
 ## Interactive installer
 
-Run the installer from a dedicated temporary clone when using `main`: after a successful installation, it removes that directory, including uncommitted files. Source files are retained when installing from another Git branch.
+Run the installer from a dedicated temporary clone when using `main`: after a successful installation, it removes that directory, including uncommitted files. The installer keeps the source directory when installing from a ZIP or tar.gz archive, from another branch, or when it cannot verify the branch.
 
 ```sh
 git clone --branch main --single-branch https://github.com/An-Man-Dev/awg-easy-3-go.git /tmp/awg-panel-src
@@ -82,14 +82,18 @@ chmod 700 secrets
 
 Set `AWG_HOST` and any other needed options in `.env`. The password file must contain 12–256 bytes. Run Docker commands as a user with daemon access, or use `sudo`.
 
+Run `--initialize` only on first installation, with the same Compose files as the service. If the database disappears, check the volume and restore the data. Normal startup requires an existing database.
+
 ```sh
 docker compose config --quiet
+docker compose run --build --rm -T --no-deps panel --initialize
 docker compose up -d --build --wait
 ```
 
 The default publishes only UDP, over IPv4. Add the external-panel overlay if needed:
 
 ```sh
+docker compose -f docker-compose.yml -f compose.external.yml run --build --rm -T --no-deps panel --initialize
 docker compose -f docker-compose.yml -f compose.external.yml up -d --build --wait
 ```
 

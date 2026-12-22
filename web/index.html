@@ -102,8 +102,9 @@
     <form id="transfer-import-form">
       <fieldset><legend>Import configuration</legend>
         <label for="transfer-import-mode">Import mode</label><select id="transfer-import-mode"><option value="full">Replace everything</option><option value="selected">Import selected data</option></select>
-        <p id="transfer-import-description" class="muted">Open the external panel address. Import replaces all accounts, devices, application settings and server keys. Objects absent from the archive are deleted; existing passwords and two-factor credentials are replaced. All sessions and activity history are cleared. Use the source server's login and second factor afterwards. Both servers must use matching VPN and panel ports and IPv6 mode.</p>
-        <label for="transfer-file">Encrypted archive (up to 8 MiB)</label><input id="transfer-file" type="file" accept=".awgbackup" required>
+        <p id="transfer-import-description" class="muted">Open the external panel address. Import replaces all accounts, devices, application settings and server keys. Objects absent from the archive are deleted; existing passwords and two-factor credentials are replaced. All sessions end. The local activity log is retained. Use the source server's login and second factor afterwards. Both servers must use matching VPN and panel ports and IPv6 mode.</p>
+        <p class="muted">A new server cannot detect recovery codes used after export. Regenerate recovery codes after moving accounts. For the same account and authenticator, only codes valid on both sides are retained.</p>
+        <label for="transfer-file">Encrypted archive (up to 64 MiB)</label><input id="transfer-file" type="file" accept=".awgbackup" required>
         <label for="transfer-import-secret">Archive password or key</label><input id="transfer-import-secret" type="password" required maxlength="256" autocomplete="off" spellcheck="false">
         <label for="transfer-import-password">Current account password on this server</label><input id="transfer-import-password" type="password" required maxlength="256" autocomplete="current-password">
         <label for="transfer-import-code">Authenticator code (if enabled)</label><input id="transfer-import-code" autocomplete="off" maxlength="64" spellcheck="false">
@@ -195,6 +196,7 @@
   </section>
   <section id="share-dialog" class="panel" hidden>
     <div class="dialog-heading"><h2 id="share-title">Connect device</h2><button class="quiet close-dialog" aria-label="Close">Back</button></div>
+    <p id="profile-ipv6" class="muted" hidden></p>
     <p id="qr-help" class="muted">Scan inside AmneziaVPN, or import the connection link.</p>
     <img id="qr" width="384" height="384" alt="AmneziaVPN connection QR code">
     <div id="qr-controls" class="actions" hidden><button id="qr-prev" class="quiet" aria-label="Previous QR code">Previous</button><span id="qr-count"></span><button id="qr-next" class="quiet" aria-label="Next QR code">Next</button><button id="qr-pause" class="quiet">Pause</button></div>
@@ -233,7 +235,7 @@
     <p id="account-delete-name"></p><p class="muted">First remove this account’s devices and transfer its subordinate users to another administrator. Deletion signs out all remaining sessions and cannot be undone.</p>
     <label class="confirmation"><input type="checkbox" id="account-delete-confirm" required> Confirm account deletion</label><button type="submit" class="danger wide">Delete account</button>
   </form></section>
-  <section id="audit-dialog" aria-labelledby="audit-title" class="panel" hidden><div class="dialog-heading"><h2 id="audit-title">Activity log</h2><button class="quiet close-dialog" aria-label="Close log">Back</button></div><p class="muted">Latest 100 committed account, device and server changes. Settings events list changed fields, not their values. Saving does not confirm network application; check the VPN status separately. Dates use your local time zone.</p><div id="audit-list"></div></section>
+  <section id="audit-dialog" aria-labelledby="audit-title" class="panel" hidden><div class="dialog-heading"><h2 id="audit-title">Activity log</h2><button class="quiet close-dialog" aria-label="Close log">Back</button></div><p class="muted">Up to 10,000 events, shown in pages of 100. Settings events list changed fields, not their values. Saving does not confirm network application; check the VPN status separately. Dates use your local time zone.</p><div id="audit-list"></div><button id="audit-more" hidden>Load older events</button></section>
 
   <section id="security-dialog" aria-labelledby="security-title" class="panel" hidden>
     <div class="dialog-heading"><h2 id="security-title">Two-factor authentication</h2><button type="button" class="quiet close-dialog" aria-label="Close security">Back</button></div>

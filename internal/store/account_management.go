@@ -3,6 +3,7 @@ package store
 import (
 	"awg-panel/internal/auth"
 	"awg-panel/internal/model"
+	"awg-panel/internal/portable"
 	"context"
 	"database/sql"
 	"errors"
@@ -13,28 +14,67 @@ import (
 )
 
 var ErrAccountInUse = errors.New("remove devices and transfer subordinate users before deleting this account")
+var ErrArchiveCapacity = errors.New("account limit reached (4096 including the superadministrator)")
 var ErrLoginInUse = errors.New("login is already in use")
 
 type AuditRecord struct{ Actor, Action, Target string }
 type AuditEntry struct {
-	ID     int64  `json:"id"`
-	At     string `json:"at"`
-	Actor  string `json:"actor"`
-	Action string `json:"action"`
-	Target string `json:"target"`
+	ActorLogin string `json:"actorLogin,omitempty"`
+	ID         int64  `json:"id"`
+	At         string `json:"at"`
+	Actor      string `json:"actor"`
+	Action     string `json:"action"`
+	Target     string `json:"target"`
 }
 
 func writeAudit(ctx context.Context, tx *sql.Tx, a AuditRecord) error {
+	return writeAuditWithLogin(ctx, tx, a, "")
+}
+func writeAuditWithLogin(ctx context.Context, tx *sql.Tx, a AuditRecord, login string) error {
 	if a.Actor == "" {
 		return nil
 	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO audit(at,actor,action,target) VALUES(?,?,?,?)", time.Now().UTC().Format(time.RFC3339Nano), a.Actor, a.Action, a.Target)
+	now := time.Now().UTC()
+	if a.Action == "login.password.failed" || a.Action == "login.mfa.failed" {
+		// Collapse consecutive failures for the same identity within a minute.
+		result, err := tx.ExecContext(ctx, `UPDATE audit SET target=CAST(CAST(target AS INTEGER)+1 AS TEXT)
+            WHERE id=(SELECT max(id) FROM audit) AND actor=? AND action=? AND substr(at,1,16)=?
+            AND target NOT GLOB '*[^0-9]*'`, a.Actor, a.Action, now.Format("2006-01-02T15:04"))
+		if err != nil {
+			return err
+		}
+		if n, err := result.RowsAffected(); err != nil || n > 0 {
+			return err
+		}
+		a.Target = "1"
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO audit(at,actor,action,target) VALUES(?,?,?,?)", now.Format(time.RFC3339Nano), a.Actor, a.Action, a.Target)
+	if err != nil {
+		return err
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO audit_logins(event_id,login) SELECT ?,COALESCE(NULLIF(?,''),login) FROM accounts WHERE id=?", id, login, a.Actor); err != nil {
+		return err
+	}
+	if id > auditLimit {
+		_, err = tx.ExecContext(ctx, "DELETE FROM audit WHERE id<=?", id-auditLimit)
+	}
 	return err
 }
-func (s *Store) Audit() ([]AuditEntry, error) {
+
+const auditLimit = 10000
+
+func (s *Store) Audit() ([]AuditEntry, error) { return s.AuditBefore(0) }
+func (s *Store) AuditBefore(before int64) ([]AuditEntry, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx, "SELECT id,at,actor,action,target FROM audit ORDER BY id DESC LIMIT 100")
+	if before == 0 {
+		before = 1<<63 - 1
+	}
+	rows, err := s.db.QueryContext(ctx, "SELECT id,at,actor,action,target,COALESCE(login,'') FROM audit LEFT JOIN audit_logins ON event_id=id WHERE id<? ORDER BY id DESC LIMIT 100", before)
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +82,7 @@ func (s *Store) Audit() ([]AuditEntry, error) {
 	result := []AuditEntry{}
 	for rows.Next() {
 		var e AuditEntry
-		if err = rows.Scan(&e.ID, &e.At, &e.Actor, &e.Action, &e.Target); err != nil {
+		if err = rows.Scan(&e.ID, &e.At, &e.Actor, &e.Action, &e.Target, &e.ActorLogin); err != nil {
 			return nil, err
 		}
 		result = append(result, e)
@@ -121,6 +161,13 @@ func (s *Store) WriteAccount(actor string, next Account, password string, remove
 		return Account{}, err
 	}
 	defer tx.Rollback()
+	// A self-rename must be attributed to the login used for this operation.
+	var originalLogin string
+	if next.ID == actor && !remove {
+		if err = tx.QueryRowContext(ctx, "SELECT login FROM accounts WHERE id=?", actor).Scan(&originalLogin); err != nil {
+			return Account{}, err
+		}
+	}
 	action := "account.update"
 	if remove {
 		var count int
@@ -170,7 +217,16 @@ func (s *Store) WriteAccount(actor string, next Account, password string, remove
 		}
 		return Account{}, err
 	}
-	if err = writeAudit(ctx, tx, AuditRecord{Actor: actor, Action: action, Target: next.ID}); err != nil {
+	if action == "account.create" {
+		var count int
+		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM accounts").Scan(&count); err != nil {
+			return Account{}, err
+		}
+		if count > portable.MaxAccounts {
+			return Account{}, ErrArchiveCapacity
+		}
+	}
+	if err = writeAuditWithLogin(ctx, tx, AuditRecord{Actor: actor, Action: action, Target: next.ID}, originalLogin); err != nil {
 		return Account{}, err
 	}
 	if err = tx.Commit(); err != nil {
@@ -181,4 +237,10 @@ func (s *Store) WriteAccount(actor string, next Account, password string, remove
 
 func (a Account) CanManageNote(target Account) bool {
 	return a.Active && (a.Role == "superadmin" || (a.Role == "admin" && target.Role == "user" && target.ManagerID == a.ID))
+}
+
+func (s *Store) ArchiveUsage() (int, error) {
+	var count int
+	err := s.db.QueryRow("SELECT count(*) FROM accounts").Scan(&count)
+	return count * 100 / portable.MaxAccounts, err
 }

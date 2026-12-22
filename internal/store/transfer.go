@@ -1,6 +1,7 @@
 package store
 
 import (
+	"awg-panel/internal/auth"
 	"awg-panel/internal/model"
 	"awg-panel/internal/portable"
 	"context"
@@ -11,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 )
 
@@ -27,61 +29,87 @@ func (s *Store) snapshot(ctx context.Context, tx *sql.Tx) (portable.Snapshot, er
 	if err != nil {
 		return out, err
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT id,login,role,enabled,COALESCE(manager_id,''),created_at,password_hash,note,device_limit FROM accounts ORDER BY id")
+	err = s.eachAccount(ctx, tx, func(a portable.Account) error { out.Accounts = append(out.Accounts, a); return nil })
+	return out, err
+}
+
+// Keep one SQLite snapshot for the entire export. Only the encrypted file
+// writer runs inside this transaction, never the client connection.
+func (s *Store) WriteArchive(dst io.Writer, requirements portable.Requirements, include bool, mode, secret string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return out, err
+		return err
 	}
+	defer tx.Rollback()
+	state, err := loadState(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !include {
+		for i := range state.Peers {
+			state.Peers[i].PrivateKey = ""
+		}
+	}
+	meta := portable.Snapshot{Version: portable.Version, CreatedAt: time.Now().UTC(), ClientKeysIncluded: include, Requirements: requirements, State: state}
+	err = portable.WriteArchive(dst, meta, func(yield func(portable.Account) error) error { return s.eachAccount(ctx, tx, yield) }, mode, secret)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) eachAccount(ctx context.Context, tx *sql.Tx, yield func(portable.Account) error) error {
+	rows, err := tx.QueryContext(ctx, `SELECT a.id,a.login,a.role,a.enabled,COALESCE(a.manager_id,''),a.created_at,a.password_hash,a.note,a.device_limit,t.secret,COALESCE(t.last_step,0)
+ FROM accounts a LEFT JOIN account_totp t ON a.id=t.account_id ORDER BY a.id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
 	for rows.Next() {
 		var a portable.Account
-		if err = rows.Scan(&a.ID, &a.Login, &a.Role, &a.Enabled, &a.ManagerID, &a.CreatedAt, &a.PasswordHash, &a.Note, &a.DeviceLimit); err != nil {
-			rows.Close()
-			return out, err
-		}
-		out.Accounts = append(out.Accounts, a)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return out, err
-	}
-	for i, a := range out.Accounts {
 		var sealed []byte
 		var last int64
-		err = tx.QueryRowContext(ctx, "SELECT secret,last_step FROM account_totp WHERE account_id=?", a.ID).Scan(&sealed, &last)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
+		if err = rows.Scan(&a.ID, &a.Login, &a.Role, &a.Enabled, &a.ManagerID, &a.CreatedAt, &a.PasswordHash, &a.Note, &a.DeviceLimit, &sealed, &last); err != nil {
+			return err
 		}
-		if err != nil {
-			return out, err
-		}
-		if s.mfaBox == nil {
-			return out, fmt.Errorf("TOTP encryption unavailable")
-		}
-		secret, e := s.mfaBox.Decrypt(a.ID, sealed)
-		if e != nil {
-			return out, e
-		}
-		m := &portable.MFA{Secret: secret, LastStep: last, RecoveryHashes: []string{}}
-		rows, err = tx.QueryContext(ctx, "SELECT hash FROM recovery_codes WHERE account_id=? ORDER BY hash", a.ID)
-		if err != nil {
-			return out, err
-		}
-		for rows.Next() {
-			var hash []byte
-			if err = rows.Scan(&hash); err != nil {
-				rows.Close()
-				return out, err
+		if sealed != nil {
+			if s.mfaBox == nil {
+				return fmt.Errorf("TOTP encryption unavailable")
 			}
-			m.RecoveryHashes = append(m.RecoveryHashes, base64.StdEncoding.EncodeToString(hash))
+			secret, err := s.mfaBox.Decrypt(a.ID, sealed)
+			if err != nil {
+				return err
+			}
+			secret, err = auth.CanonicalTOTPSecret(secret)
+			if err != nil {
+				return err
+			}
+			m := &portable.MFA{Secret: secret, LastStep: last, RecoveryHashes: []string{}}
+			hashes, err := tx.QueryContext(ctx, "SELECT hash FROM recovery_codes WHERE account_id=? ORDER BY hash", a.ID)
+			if err != nil {
+				return err
+			}
+			for hashes.Next() {
+				var hash []byte
+				if err = hashes.Scan(&hash); err != nil {
+					hashes.Close()
+					return err
+				}
+				m.RecoveryHashes = append(m.RecoveryHashes, base64.StdEncoding.EncodeToString(hash))
+			}
+			hashes.Close()
+			if err = hashes.Err(); err != nil {
+				return err
+			}
+			a.MFA = m
 		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return out, err
+		if err = yield(a); err != nil {
+			return err
 		}
-		out.Accounts[i].MFA = m
 	}
-	return out, nil
+	return rows.Err()
 }
 func (s *Store) Snapshot() (portable.Snapshot, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -99,10 +127,15 @@ func (s *Store) Snapshot() (portable.Snapshot, error) {
 }
 func snapshotHash(s portable.Snapshot) string {
 	s.CreatedAt = time.Time{}
-	b, _ := json.Marshal(s)
-	defer clear(b)
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	accounts := s.Accounts
+	s.Accounts = nil
+	_ = enc.Encode(s)
+	for _, a := range accounts {
+		_ = enc.Encode(a)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 func (s *Store) ImportFingerprint() (string, error) {
 	_, fingerprint, err := s.ImportPreview()
@@ -126,6 +159,7 @@ func (s *Store) ImportSelected(ctx context.Context, in portable.Snapshot, expect
 	return s.importSnapshot(ctx, in, expected, apply, true)
 }
 func (s *Store) importSnapshot(ctx context.Context, in portable.Snapshot, expected string, apply func(model.State) error, selective bool) (model.State, error) {
+
 	if err := in.Validate(); err != nil {
 		return model.State{}, err
 	}

@@ -26,6 +26,17 @@ func NewTOTPSecret() (string, error) {
 	}
 	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b), nil
 }
+
+// CanonicalTOTPSecret normalizes older stored secrets before export and comparison.
+func CanonicalTOTPSecret(secret string) (string, error) {
+	enc := base32.StdEncoding.WithPadding(base32.NoPadding)
+	key, err := enc.DecodeString(secret)
+	if err != nil || len(key) != 20 {
+		return "", fmt.Errorf("invalid TOTP secret")
+	}
+	return enc.EncodeToString(key), nil
+}
+
 func hotp(secret []byte, step int64, digits int) string {
 	var b [8]byte
 	binary.BigEndian.PutUint64(b[:], uint64(step))

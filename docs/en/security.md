@@ -71,4 +71,25 @@ sudo docker compose up -d --wait
 
 Use the current username instead of `admin` if it has changed. For direct Compose, run the commands from its directory with the same overlay files. The application must be stopped, since it holds the database lock while running. Afterwards, sign in with the existing password and enroll a new authenticator.
 
-The `admin-password` file is used for initial setup and does not reset credentials in an existing database. There is currently no dedicated CLI command to recover a forgotten superadministrator password. A TOTP reset does not require deleting the database.
+The `admin-password` file is used for initial setup and does not reset credentials in an existing database. To recover the superadministrator password, stop the panel and supply the new password on standard input. These Bash commands preserve TOTP settings and leave the initial password file unchanged.
+
+```bash
+cd /opt/awg-panel
+sudo docker compose stop panel
+IFS= read -rs -p 'New password (12–256 bytes) ' panel_password
+printf '\n'
+printf '%s' "$panel_password" | sudo docker compose run --rm -T --no-deps panel --reset-admin-password
+unset panel_password
+sudo docker compose up -d --wait
+```
+
+
+## Sessions and audit log
+
+Panel sessions last 12 hours. Each account can have up to eight sessions; another sign-in replaces the oldest. Signing in with a valid session cookie replaces that browser’s own session. The global limit is 128 sessions; other accounts’ sessions are not evicted to make room.
+
+The superadministrator can view settings changes, successful sign-ins, failed password and second-factor checks, and saved profiles and archives prepared for download. Unknown usernames are recorded as `anonymous`, without retaining the submitted text. Events never contain passwords, codes, tokens or profile contents. An export event means the application authorized and prepared the download; it does not prove that the browser received the complete file.
+
+Exclude `X-Action-Password-Base64`, `X-Action-Password`, `X-Action-TOTP` and request bodies containing credentials from reverse proxy logs. Base64 preserves password characters in transit without encrypting them. If the audit log cannot be written, the panel withholds new sessions, saved profiles and archives.
+
+**IPv4-only profile** means that the profile routes only IPv4. On devices with IPv6, some traffic may use the regular connection. If needed, enable and verify blocking of non-VPN traffic on the device. The panel cannot enforce network restrictions on the client OS.

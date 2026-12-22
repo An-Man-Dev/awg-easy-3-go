@@ -56,14 +56,16 @@ RUN chmod 755 /usr/local/bin/nft /usr/local/bin/awg
                 '-v',f'{d}/password:/fixture:Z','--entrypoint','chown',image,'0:0','/fixture')
             run('docker','network','create',name)
             run('docker','volume','create',name)
-            run('docker','run','-d','--name',name,'--network',name,
+            runtime = ['--network',name,
                 '--cap-drop','ALL','--cap-add','NET_ADMIN','--device','/dev/net/tun',
                 '--read-only','--tmpfs','/run','--tmpfs','/tmp','--memory','256m',
                 '--security-opt','no-new-privileges:true','--sysctl','net.ipv4.ip_forward=1',
                 '-p','127.0.0.1::8881','-v',f'{name}:/data',
                 '-v',f'{root}/web:/app/web:ro,z','-v',f'{d}/password:/run/secrets/admin-password:ro,z',
                 '-e','AWG_PASSWORD_FILE=/run/secrets/admin-password','-e','AWG_HOST=192.0.2.1',
-                '-e','AWG_EXTERNAL_PANEL_BIND=0.0.0.0:8881','-e','AWG_IPV6_MODE=disabled',image)
+                '-e','AWG_EXTERNAL_PANEL_BIND=0.0.0.0:8881','-e','AWG_IPV6_MODE=disabled',image]
+            run('docker','run','--rm',*runtime,'--initialize')
+            run('docker','run','-d','--name',name,*runtime)
 
             def healthy():
                 for _ in range(60):

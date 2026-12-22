@@ -37,6 +37,9 @@ RUN sh scripts/build-client.sh
 RUN CGO_ENABLED=1 go build -tags sqlite_omit_load_extension -trimpath -ldflags='-s -w -linkmode external -extldflags -static' -o /out/awg-panel ./cmd/awg-panel \
     && cp /go/pkg/mod/github.com/skip2/go-qrcode@*/LICENSE /out/go-qrcode.LICENSE \
     && cp /go/pkg/mod/github.com/mattn/go-sqlite3@*/LICENSE /out/go-sqlite3.LICENSE \
+    && cp /go/pkg/mod/github.com/secure-io/sio-go@*/LICENSE /out/sio-go.LICENSE \
+    && cp /go/pkg/mod/golang.org/x/crypto@*/LICENSE /out/x-crypto.LICENSE \
+    && cp /go/pkg/mod/golang.org/x/sys@*/LICENSE /out/x-sys.LICENSE \
     && cp /usr/local/go/LICENSE /out/Go.LICENSE
 
 FROM alpine:3.24
@@ -59,6 +62,7 @@ COPY --from=tools-builder /out/amneziawg-tools.COPYING /usr/share/licenses/awg-p
 COPY --from=tools-builder /out/amneziawg-tools-source.tar.gz /usr/share/awg-panel/
 COPY --from=panel-builder /out/go-qrcode.LICENSE /usr/share/licenses/awg-panel/
 COPY --from=panel-builder /out/go-sqlite3.LICENSE /usr/share/licenses/awg-panel/
+COPY --from=panel-builder /out/sio-go.LICENSE /out/x-crypto.LICENSE /out/x-sys.LICENSE /usr/share/licenses/awg-panel/
 COPY --from=panel-builder /out/Go.LICENSE /usr/share/licenses/awg-panel/
 COPY THIRD_PARTY_NOTICES.md /usr/share/licenses/awg-panel/
 COPY LICENSE /usr/share/licenses/awg-panel/LICENSE

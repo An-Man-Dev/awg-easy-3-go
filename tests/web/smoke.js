@@ -25,7 +25,7 @@ globalThis.fetch = async (url, options = {}) => {
   else if (path === '/network-status') data = { state: 'applied', canRetry: true };
   else if (path === '/settings') data = settings;
   else if (path === '/network-reapply') {
-    if (!options.headers['X-Action-Password']) {
+    if (!options.headers['X-Action-Password-Base64']) {
       status = 428; data = { confirmation: 'password' };
     } else { mutations.push(path); data = { state: 'applied' }; }
   } else if (path === '/login') data = { mfaRequired: true };

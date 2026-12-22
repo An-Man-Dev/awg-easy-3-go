@@ -68,10 +68,15 @@ export function createConfirmation({
     $('action-proof').value = '';
     $('action-confirmation').hidden = true;
     $(p.previous).hidden = false;
-    if (accept) p.resolve({
-      [p.mode === 'totp' ? 'X-Action-TOTP' : 'X-Action-Password']: value
+    if (!accept) {
+      p.reject(new Error('Action cancelled.'));
+      return;
+    }
+    p.resolve(p.mode === 'totp' ? {
+      'X-Action-TOTP': value
+    } : {
+      'X-Action-Password-Base64': btoa(String.fromCharCode(...new TextEncoder().encode(value)))
     });
-    else p.reject(new Error('Action cancelled.'));
   }
 
   function init() {

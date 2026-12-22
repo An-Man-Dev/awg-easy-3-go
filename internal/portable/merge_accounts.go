@@ -49,6 +49,9 @@ func (m *mergeState) mergeAccounts() error {
 				return invalidArchive("New accounts require importing their password")
 			}
 		case "replace":
+			if choice.TOTP && target != a.ID && a.MFA != nil && len(a.MFA.RecoveryHashes) > 0 {
+				return invalidArchive("Recovery codes are bound to the source account ID. Clear the TOTP selection or import the account with its original ID.")
+			}
 			if !exists || out.Accounts[index].Role != a.Role {
 				return invalidArchive("Replace requires an existing account with the same role")
 			}

@@ -48,12 +48,23 @@ if name == 'git':
     if args[0] == 'clone':
         shutil.copytree(os.environ['MOCK_TEMPLATE'], args[-1])
     elif 'symbolic-ref' in args:
-        print('main')
-    elif '--is-inside-work-tree' in args:
-        print('true')
+        if os.environ.get('MOCK_DETACHED'):
+            raise SystemExit(1)
+        print('refs/heads/' + os.environ.get('MOCK_BRANCH', 'main'))
+    elif '--show-toplevel' in args:
+        print(os.environ.get('MOCK_ROOT', args[1]))
+    elif '--verify' in args:
+        raise SystemExit(int(os.environ.get('MOCK_UNBORN', '0')))
     else:
         raise SystemExit('Unexpected Git operation')
 elif name == 'docker':
+    if '--check-state' in args and os.environ.get('MOCK_INCOMPATIBLE'):
+        raise SystemExit(1)
+    if args[:2] == ['compose', 'up'] and os.environ.get('MOCK_FAIL_ONCE'):
+        marker = pathlib.Path(os.environ['MOCK_FAIL_ONCE'])
+        if not marker.exists():
+            marker.touch()
+            raise SystemExit(1)
     if args[:2] == ['network', 'inspect']:
         raise SystemExit(1)
     if args[:2] == ['image', 'inspect']:
@@ -76,6 +87,7 @@ elif name == 'ip':
                           "AWG_PUBLIC_ORIGIN=https://panel.example.com\nAWG_IPV6_MODE=disabled\n")
         checkout = root / "checkout"
         shutil.copytree(template, checkout)
+        (checkout / ".git").mkdir()
 
         def run(path, *args, overrides=None, success=True):
             run_env = dict(env, **(overrides or {}))
@@ -85,7 +97,17 @@ elif name == 'ip':
             assert "PRIVATE_BOOTSTRAP_SENTINEL" not in result.stdout + result.stderr
             return result.stdout + result.stderr
 
+        # Simulate initialization followed by a failed health check.
+        run(checkout / "install.sh", "--config", str(config), overrides={
+            "MOCK_FAIL_ONCE": str(root / "failed-first")}, success=False)
+        first_password = (installed / "admin-password").read_bytes()
+        assert first_password and (installed / "install.conf").exists()
+        (installed / "data/panel.db").write_text("initialized")
         initial_output = run(checkout / "install.sh", "--config", str(config))
+        assert (installed / "admin-password").read_bytes() == first_password
+        (installed / "data/panel.db").unlink()
+        run(installed / "install.sh", "--update", success=False)
+        assert not (installed / "data/panel.db").exists()
         password = (installed / "admin-password").read_text()
         assert len(password) >= 12 and password not in initial_output
         assert "--bootstrap" in initial_output, "Explicit export instructions missing"
@@ -95,6 +117,33 @@ elif name == 'ip':
         assert (installed / "admin-password").stat().st_mode & 0o777 == 0o600
         state = installed / "data/panel.db"
         state.write_text("PRIVATE_STATE_SENTINEL")
+
+        for name, options in [
+            ("archive", {}),
+            ("development", {"MOCK_BRANCH": "dev"}),
+            ("detached", {"MOCK_DETACHED": "1"}),
+            ("unborn", {"MOCK_UNBORN": "1"}),
+            ("nested", {"MOCK_ROOT": str(root)}),
+        ]:
+            folder = root / name
+            shutil.copytree(template, folder)
+            destination = root / ("installed-" + name)
+            installer = folder / "install.sh"
+            installer.write_text(source.replace(str(installed), str(destination)))
+            options["MOCK_LOG"] = str(root / "source-checks.jsonl")
+            if name != "archive":
+                (folder / ".git").mkdir()
+            unrelated = folder / "personal.txt"
+            unrelated.write_text("keep me")
+            run(installer, "--config", str(config), overrides=options)
+            if name == "archive":
+                assert (destination / "install.sh").is_file()
+                initial = (destination / "admin-password").read_bytes()
+                (destination / "data/panel.db").write_text("initialized")
+                run(installer, "--config", str(config), overrides=options)
+                assert (destination / "admin-password").read_bytes() == initial
+            assert unrelated.read_text() == "keep me", name
+        print("PASS: only a verified main checkout is removed; archives and unrelated files survive")
 
         # Existing releases have no memory setting in their saved config.
         saved = installed / "install.conf"
@@ -107,6 +156,23 @@ elif name == 'ip':
         assert "mem_limit: 256m" in (installed / "docker-compose.yml").read_text()
         run(installed / "install.sh", "--update", overrides={"AWG_MEMORY_LIMIT": "512m"})
         assert "mem_limit: 512m" in (installed / "docker-compose.yml").read_text()
+        # A failed candidate must restore all installation components and start
+        # the previous image, while leaving the database untouched.
+        paths = [installed / name for name in
+                 ["docker-compose.yml", "install.conf", "admin-password", "install.sh"]]
+        components = [path.read_bytes() for path in paths]
+        old_web = os.readlink(installed / "web")
+        output = run(installed / "install.sh", "--update", overrides={
+            "AWG_MEMORY_LIMIT": "768m", "MOCK_FAIL_ONCE": str(root / "failed")}, success=False)
+        assert [path.read_bytes() for path in paths] == components
+        assert os.readlink(installed / "web") == old_web
+        assert "Previous installation components restored" in output
+        assert state.read_text() == "PRIVATE_STATE_SENTINEL"
+        run(installed / "install.sh", "--update", overrides={
+            "AWG_MEMORY_LIMIT": "768m", "MOCK_INCOMPATIBLE": "1"}, success=False)
+        assert [path.read_bytes() for path in paths] == components
+        assert os.readlink(installed / "web") == old_web
+        assert not list(installed.glob(".rollback-*"))
         before = saved.read_bytes()
         for value in ["0", "0m", "-1g", "unlimited", "256m\nextra", "1m;false"]:
             run(installed / "install.sh", "--update", overrides={"AWG_MEMORY_LIMIT": value}, success=False)
@@ -114,7 +180,9 @@ elif name == 'ip':
         run(installed / "install.sh", "--update", overrides={"AWG_PASSWORD": ""}, success=False)
         assert (installed / "admin-password").read_text() == password
         calls = [json.loads(line) for line in log.read_text().splitlines()]
+        assert sum("--initialize" in call for call in calls) == 2, "Only fresh install attempts may initialize"
         assert not any(call[0] == "docker" and "--bootstrap" in call for call in calls)
+        print("PASS: failed update restores components; incompatible state rejected before activation")
         print("PASS: install/update do not export secrets; explicit export hint; state/password preserved")
         print("PASS: HSTS snippet, memory default/override, old config migration, invalid settings rejected")
 

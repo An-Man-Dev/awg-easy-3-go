@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -22,18 +24,18 @@ type importTicket struct {
 	Expires                       time.Time
 }
 type transferRequest struct {
-	Password  string              `json:"currentPassword"`
-	Code      string              `json:"code"`
-	Secret    string              `json:"secret"`
-	Mode      string              `json:"mode"`
-	Include   bool                `json:"includeClientKeys"`
-	Archive   []byte              `json:"archive"`
+	Password string `json:"currentPassword"`
+	Code     string `json:"code"`
+	Secret   string `json:"secret"`
+	Mode     string `json:"mode"`
+	Include  bool   `json:"includeClientKeys"`
+
 	Ticket    string              `json:"ticket"`
 	Confirm   bool                `json:"confirm"`
 	Selection *portable.Selection `json:"selection,omitempty"`
 }
 
-func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
+func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session, archive *archiveIO) {
 	if sess.Role != "superadmin" {
 		problem(w, 403, "Superadministrator access required")
 		return
@@ -44,7 +46,12 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 			operationProblem(w, err, 400)
 			return
 		}
-		jsonReply(w, 200, map[string]any{"requirements": requirements, "importAvailable": available})
+		usage, err := a.service.ArchiveUsage(sess.AccountID)
+		if err != nil {
+			operationProblem(w, err, 400)
+			return
+		}
+		jsonReply(w, 200, map[string]any{"accountCapacityPercent": usage, "requirements": requirements, "importAvailable": available})
 		return
 	}
 	if r.Method != "POST" {
@@ -68,13 +75,13 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 	var v transferRequest
 	limit := int64(8192)
 	if path != "/api/transfer/export" {
-		limit = 12 << 20
+		limit = transferMetadataLimit
 	}
 	if !decodeLimit(w, r, &v, limit) {
 		return
 	}
-	defer clear(v.Archive)
-	if len(v.Archive) > portable.MaxSize || len(v.Secret) > 256 || len(v.Password) > 256 || len(v.Code) > 128 {
+
+	if len(v.Secret) > 256 || len(v.Password) > 256 || len(v.Code) > 128 {
 		problem(w, 400, "Invalid transfer request")
 		return
 	}
@@ -88,7 +95,7 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 		problem(w, 401, "Authentication required")
 		return
 	}
-	hash := sha256.Sum256(v.Archive)
+	hash := archive.hash
 	selectionBytes, _ := json.Marshal(v.Selection)
 	selectionHash := sha256.Sum256(selectionBytes)
 	var proof importTicket
@@ -108,15 +115,24 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 		}
 	}
 	if path == "/api/transfer/export" {
-		data, err := a.service.ExportArchive(sess.AccountID, v.Include, v.Mode, v.Secret)
+		err := a.service.WriteArchive(archive.file, sess.AccountID, v.Include, v.Mode, v.Secret)
 		if err != nil {
 			operationProblem(w, err, 400)
 			return
 		}
-		defer clear(data)
+		size, err := archive.file.Seek(0, io.SeekCurrent)
+		if err != nil {
+			problem(w, 500, "Archive unavailable")
+			return
+		}
+		if _, err = archive.file.Seek(0, io.SeekStart); err != nil {
+			problem(w, 500, "Archive unavailable")
+			return
+		}
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", `attachment; filename="awg-configuration.awgbackup"`)
-		w.Write(data)
+		archive.download = true
 		return
 	}
 	var ticket importTicket
@@ -130,7 +146,7 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 			return
 		}
 	}
-	snapshot, err := portable.Decrypt(v.Archive, v.Secret)
+	snapshot, err := portable.ReadArchive(archive.upload, v.Secret)
 	if err != nil {
 		operationProblem(w, err, 400)
 		return
@@ -150,6 +166,9 @@ func (a *API) transfer(w http.ResponseWriter, r *http.Request, sess session) {
 		if err != nil {
 			operationProblem(w, err, 409)
 			return
+		}
+		if path == "/api/transfer/preview" {
+			plan.Warnings = append(plan.Warnings, result.RecoveryWarnings(current)...)
 		}
 		ticket = importTicket{Token: model.Random(32), AccountID: owner.ID, Revision: owner.Revision, Hash: hash, Fingerprint: fingerprint, SelectionHash: selectionHash, Planned: path == "/api/transfer/preview", Expires: time.Now().Add(5 * time.Minute)}
 		if proof.Token != "" {

@@ -76,7 +76,7 @@ export function createTransfer({
       current = result.current;
     const lines = [`Current server: ${current.serverName} · Accounts: ${current.accounts} · Devices: ${current.devices} · Saved client keys: ${current.storedKeys}`,
       `Current addresses: VPN ${current.vpnHost} · Panel ${current.panelOrigin || "VPN access only"}`,
-      selection ? "Selective import: unselected data and local activity history are preserved. Only explicitly selected credentials are imported. Compatible saved keys are kept when the archive has none; discarding incompatible keys requires explicit permission." : "Full replacement: settings, account quotas, server keys, passwords, TOTP and recovery codes come from the archive. Existing saved client keys are removed even if the archive excludes them.",
+      selection ? "Selective import: unselected data and local activity history are preserved. Only explicitly selected credentials are imported. Compatible saved keys are kept when the archive has none; discarding incompatible keys requires explicit permission." : "Full replacement: settings, account quotas, server keys, passwords and TOTP come from the archive. Regenerate recovery codes after migration. Existing saved client keys are removed even if the archive excludes them.",
       "VPN connections may be interrupted. Existing profiles work only with compatible server/device keys, addresses and AWG parameters. All sessions are signed out.",
       ...(result.plan?.changes || []), ...(result.plan?.warnings || []),
       `Incoming server: ${s.serverName}`, `Created: ${new Date(s.createdAt).toLocaleString()}`, `VPN: ${s.vpnHost}`,
@@ -246,6 +246,7 @@ export function createTransfer({
       if (!getSession().csrf || sequence !== transferSequence) return;
       const r = info.requirements;
       $('transfer-requirements').textContent = `This server: ${r.protocol}, UDP ${r.udpPort}, panel ${r.panelPort}, ${r.ipv6 ? 'IPv4 + IPv6' : 'IPv4 only'}.`;
+      if (info.accountCapacityPercent >= 90) $('transfer-requirements').textContent += ` Account capacity is ${info.accountCapacityPercent}% used. The limit is 4,096 accounts.`;
       $('transfer-import-form').hidden = !info.importAvailable;
       $('transfer-unavailable').hidden = info.importAvailable;
       configureSecurityFields();
@@ -314,13 +315,8 @@ export function createTransfer({
         clearTransferPreview();
         const sequence = ++transferSequence,
           file = $('transfer-file').files[0];
-        if (!file || file.size > 8 * 1024 * 1024) throw new Error('Choose an encrypted archive no larger than 8 MiB.');
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        let binary = '';
-        for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-        const archive = btoa(binary);
-        bytes.fill(0);
-        binary = '';
+        if (!file || file.size > 64 * 1024 * 1024) throw new Error('Choose an encrypted archive no larger than 64 MiB.');
+        const archive = file;
         if (sequence !== transferSequence || !getSession().csrf) return;
         const selected = $('transfer-import-mode').value === 'selected';
         const result = await api(selected ? '/transfer/inspect' : '/transfer/preview', 'POST', {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -127,11 +128,41 @@ func (s *Service) ChangeFor(ctx context.Context, actor, id, name, group string, 
 			return notFound("device not found")
 		}
 	}
+	if slices.Equal(next.Peers, s.state.Peers) {
+		return nil
+	}
+	// Names are metadata: persist and audit them without touching the tunnel.
+	if !remove && samePeerNetwork(next.Peers, s.state.Peers) {
+		if err := model.Validate(next); err != nil {
+			return invalid(err)
+		}
+		if err := s.store.SaveAudited(next, store.AuditRecord{Actor: actor, Action: "device.update", Target: id}); err != nil {
+			return err
+		}
+		s.state = next
+		return nil
+	}
 	action := "device.update"
 	if remove {
 		action = "device.delete"
 	}
 	return s.commitPeers(ctx, next, store.AuditRecord{Actor: actor, Action: action, Target: id})
+}
+
+// Only Name may differ here; every other peer field retains the existing
+// network-application path, including key, ownership and blocking changes.
+func samePeerNetwork(a, b []model.Peer) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		left, right := a[i], b[i]
+		left.Name, right.Name = "", ""
+		if left != right {
+			return false
+		}
+	}
+	return true
 }
 
 // Caller holds mu. Device identity and secret removal are one SQLite transaction.

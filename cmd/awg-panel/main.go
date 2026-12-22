@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -56,13 +57,47 @@ func run() error {
 	bootstrap := flag.Bool("bootstrap", false, "Print the first enabled home configuration and link")
 	addresses := flag.Bool("set-addresses", false, "Offline recovery: stop the panel, then read vpnHost/panelOrigin JSON from stdin and save to AWG_DATA_DIR")
 	resetTOTP := flag.String("reset-totp", "", "Offline recovery: stop the panel, then disable TOTP for this login; password and VPN are unchanged")
+	checkState := flag.Bool("check-state", false, "Read-only database compatibility check before installation")
+	resetPassword := flag.Bool("reset-admin-password", false, "Offline superadministrator password recovery from stdin, preserving TOTP")
+	initialize := flag.Bool("initialize", false, "Initialize the database and exit without starting the panel")
 	flag.Parse()
+	if *resetPassword {
+		dir := os.Getenv("AWG_DATA_DIR")
+		if dir == "" {
+			dir = "/data"
+		}
+		if err := store.CheckCompatibilityWithKey(dir, os.Getenv("AWG_TOTP_KEY_FILE")); err != nil {
+			return err
+		}
+		raw, err := io.ReadAll(io.LimitReader(os.Stdin, 259))
+		if err != nil {
+			return err
+		}
+		defer clear(raw)
+		password := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
+		if strings.ContainsAny(password, "\r\n") {
+			return errors.New("expected one password line")
+		}
+		st, err := store.OpenExisting(dir)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		return st.RecoverAdminPassword(password)
+	}
+	if *checkState {
+		dir := os.Getenv("AWG_DATA_DIR")
+		if dir == "" {
+			dir = "/data"
+		}
+		return store.CheckCompatibilityWithKey(dir, os.Getenv("AWG_TOTP_KEY_FILE"))
+	}
 	if *resetTOTP != "" {
 		dir := os.Getenv("AWG_DATA_DIR")
 		if dir == "" {
 			dir = "/data"
 		}
-		st, err := store.Open(dir)
+		st, err := store.OpenExisting(dir)
 		if err != nil {
 			return err
 		}
@@ -93,7 +128,12 @@ func run() error {
 	os.Unsetenv("AWG_PASSWORD")
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	st, err := store.Open(c.DataDir)
+	requireExisting := !*initialize
+	open := store.OpenExisting
+	if *initialize {
+		open = store.Open
+	}
+	st, err := open(c.DataDir)
 	if err != nil {
 		return err
 	}
@@ -101,6 +141,9 @@ func run() error {
 	initialized, err := st.Initialized()
 	if err != nil {
 		return err
+	}
+	if requireExisting && !initialized {
+		return errors.New("existing initialized database required")
 	}
 	var state model.State
 	var n *network.Network
@@ -131,6 +174,9 @@ func run() error {
 	}
 	if err = st.ConfigureMFAKey(c.TOTPKeyFile); err != nil {
 		return err
+	}
+	if *initialize {
+		return nil
 	}
 	c.Password = ""
 	slog.Info("Network detected", "wan4", n.WAN4, "ipv6", n.IPv6)
@@ -227,30 +273,24 @@ func run() error {
 	local := http.NewServeMux()
 	local.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		if e := s.Healthy(r.Context()); e != nil {
-			http.Error(w, "Service is not healthy", 503)
+			http.Error(w, "Service is not healthy", http.StatusServiceUnavailable)
 			return
 		}
 		_, _ = io.WriteString(w, "ok\n")
 	})
 	local.HandleFunc("GET /bootstrap", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		for _, p := range s.List() {
-			if p.Group == "home" && p.Enabled {
-				conf, e := s.Export(p.ID, false)
-				if e != nil {
-					http.Error(w, "Export failed", 500)
-					return
-				}
-				link, e := s.Export(p.ID, true)
-				if e != nil {
-					http.Error(w, "Export failed", 500)
-					return
-				}
-				_, _ = fmt.Fprintf(w, "First home device: %s\n\n%s\n%s\n", p.Name, conf, link)
-				return
+		device, err := s.BootstrapProfile()
+		if err != nil {
+			var failure *service.Failure
+			if errors.As(err, &failure) && failure.Kind == service.NotFound {
+				http.Error(w, "No exportable home device is available", http.StatusNotFound)
+			} else {
+				http.Error(w, "Cannot prepare bootstrap profile", http.StatusInternalServerError)
 			}
+			return
 		}
-		http.Error(w, "No home device is available", 404)
+		_, _ = fmt.Fprintf(w, "First home device: %s\n\n%s\n%s\n", device.Name, device.Config, device.Link)
 	})
 	if err = listen("unix", socket, local); err != nil {
 		return err

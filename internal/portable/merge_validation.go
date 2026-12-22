@@ -37,6 +37,7 @@ func (m *mergeState) validateResult() error {
 		return invalidArchive("Device quota exceeded; import the owner's quota with the account, raise it first, or select fewer devices")
 	}
 	out.State = out.RuntimeState()
+
 	if err := out.Validate(); err != nil {
 		return invalidArchive("Selected combination is invalid; check account hierarchy, home access and device parameters")
 	}

@@ -4,6 +4,7 @@ import (
 	"awg-panel/internal/atomicfile"
 	"awg-panel/internal/auth"
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 	"io"
 	"os"
@@ -47,6 +48,14 @@ func (s *Store) ConfigureMFAKey(path string) error {
 	if err != nil {
 		return fmt.Errorf("cannot read TOTP encryption key")
 	}
+	return s.loadMFAKey(f, s.db)
+}
+
+type factorReader interface {
+	Query(string, ...any) (*sql.Rows, error)
+}
+
+func (s *Store) loadMFAKey(f *os.File, db factorReader) error {
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
@@ -64,7 +73,7 @@ func (s *Store) ConfigureMFAKey(path string) error {
 	if err != nil {
 		return err
 	}
-	rows, err := s.db.Query("SELECT account_id,secret FROM account_totp")
+	rows, err := db.Query("SELECT account_id,secret FROM account_totp")
 	if err != nil {
 		return err
 	}

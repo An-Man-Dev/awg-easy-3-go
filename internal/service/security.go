@@ -93,6 +93,13 @@ func (s *Security) Login(login, password string) (Identity, error) {
 		hash = s.dummyHash
 	}
 	if !auth.VerifyPassword(hash, password) || err != nil || !account.Active {
+		actor := account.ID
+		if actor == "" {
+			actor = "anonymous"
+		}
+		if auditErr := s.store.RecordAudit(store.AuditRecord{Actor: actor, Action: "login.password.failed", Target: actor}); auditErr != nil {
+			return Identity{}, auditErr
+		}
 		return Identity{}, ErrInvalidLogin
 	}
 	return identity(account), nil
@@ -102,7 +109,24 @@ func (s *Security) VerifyLoginCode(id string, revision int64, code string, now t
 	defer s.mu.Unlock()
 	// Login alone accepts recovery codes. The transaction verifies the account
 	// revision and consumes the code before the transport admits a session.
-	return s.store.VerifyMFA(id, revision, strings.TrimSpace(code), now)
+	err := s.store.VerifyLoginMFA(id, revision, strings.TrimSpace(code), now)
+	if err != nil {
+		if auditErr := s.store.RecordAudit(store.AuditRecord{Actor: id, Action: "login.mfa.failed", Target: id}); auditErr != nil {
+			return auditErr
+		}
+	}
+	return err
+}
+
+// LoginSucceeded is called only when all factors and session capacity checks
+// pass. Never record the cookie, CSRF token or submitted login credentials.
+func (s *Security) LoginSucceeded(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.current(id); err != nil {
+		return err
+	}
+	return s.store.RecordAudit(store.AuditRecord{Actor: id, Action: "login.succeeded", Target: id})
 }
 func (s *Security) Status(id string) (SecondFactorStatus, error) {
 	s.mu.Lock()

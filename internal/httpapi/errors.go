@@ -22,6 +22,7 @@ func operationProblem(w http.ResponseWriter, err error, inputStatus int) {
 		{service.ErrKeyConflict, http.StatusConflict},
 		{store.ErrSettingsConflict, http.StatusConflict},
 		{store.ErrDeviceQuota, http.StatusBadRequest},
+		{store.ErrArchiveCapacity, http.StatusBadRequest},
 		{store.ErrLoginInUse, http.StatusBadRequest},
 		{store.ErrAccountInUse, http.StatusBadRequest},
 	} {

@@ -155,6 +155,9 @@ func TestReplacePopulatedInstallationAndRollback(t *testing.T) {
 	source := initialized(t)
 	incoming := transferSnapshot(t, source)
 	dest := initialized(t)
+	if err := dest.RecordAudit(AuditRecord{Actor: "local-owner", Action: "old.event", Target: "server"}); err != nil {
+		t.Fatal(err)
+	}
 	admin, err := dest.WriteAccount(model.BootstrapAccountID, Account{Login: "oldmanager", Role: "admin", DeviceLimit: 10, Enabled: true}, testPassword, false)
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +193,10 @@ func TestReplacePopulatedInstallationAndRollback(t *testing.T) {
 	got, err := dest.Import(context.Background(), incoming, before, func(model.State) error { return nil })
 	if err != nil {
 		t.Fatal(err)
+	}
+	var preserved int
+	if err = dest.db.QueryRow("SELECT count(*) FROM audit WHERE action='old.event'").Scan(&preserved); err != nil || preserved != 1 {
+		t.Fatal("full import lost local audit", err)
 	}
 	if len(got.Peers) != len(incoming.State.Peers) || got.PublicKey != incoming.State.PublicKey {
 		t.Fatal("replacement incomplete")
@@ -331,5 +338,48 @@ func TestSelectiveImportPreservesUnselectedRows(t *testing.T) {
 	}
 	if err = dest.db.QueryRow("SELECT count(*) FROM audit WHERE action='old.event'").Scan(&n); err != nil || n != 1 {
 		t.Fatal("local audit lost", err)
+	}
+}
+
+func TestImportReplayProtection(t *testing.T) {
+	st, a, codes := enrolled(t)
+	old := transferSnapshot(t, st)
+	now := time.Unix(89, 0)
+	for _, code := range []string{codes[0], "359152"} {
+		if err := st.VerifyMFA(a.ID, a.Revision, code, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fp, err := st.ImportFingerprint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.Import(context.Background(), old, fp, func(model.State) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	a, err = st.Account(a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{codes[0], "359152"} {
+		if err = st.VerifyMFA(a.ID, a.Revision, code, now); !errors.Is(err, ErrMFAInvalid) {
+			t.Fatal("spent code restored", err)
+		}
+	}
+	if err = st.VerifyMFA(a.ID, a.Revision, codes[1], now); err != nil {
+		t.Fatal("unspent code lost", err)
+	}
+}
+
+func TestLoginAdmissionAuditRollback(t *testing.T) {
+	st, a, codes := enrolled(t)
+	if _, err := st.db.Exec("CREATE TEMP TRIGGER fail_login BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'audit unavailable'); END;"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.VerifyLoginMFA(a.ID, a.Revision, codes[0], time.Unix(89, 0)); err == nil {
+		t.Fatal("login without audit")
+	}
+	if err := st.VerifyMFA(a.ID, a.Revision, codes[0], time.Unix(89, 0)); err != nil {
+		t.Fatal("lost recovery code", err)
 	}
 }

@@ -1,10 +1,18 @@
 package httpapi
 
 import (
+	"awg-panel/internal/service"
+	"errors"
 	"net/http"
 	"time"
 
 	"awg-panel/internal/model"
+)
+
+const (
+	maxSessions        = 128
+	maxAccountSessions = 8
+	sessionLifetime    = 12 * time.Hour
 )
 
 func (a *API) cookie(w http.ResponseWriter, r *http.Request, token string, age int) {
@@ -97,6 +105,10 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	}
 	account, err := a.security.Login(v.Login, v.Password)
 	if err != nil {
+		if !errors.Is(err, service.ErrInvalidLogin) {
+			problem(w, 503, "Sign-in temporarily unavailable")
+			return
+		}
 		problem(w, 401, "Invalid login or password")
 		return
 	}
@@ -108,27 +120,68 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) newSession(w http.ResponseWriter, r *http.Request, accountID string) {
-	token := model.Random(32)
-	s := session{AccountID: accountID, CSRF: model.Random(32), Expires: time.Now().Add(12 * time.Hour), Secure: a.secure(r)}
 	a.access.mu.Lock()
+	defer a.access.mu.Unlock()
+	if err := a.admitSessionLocked(w, r, accountID, func() error { return a.security.LoginSucceeded(accountID) }); err != nil {
+		problem(w, 503, "Sign-in temporarily unavailable")
+	}
+}
+
+// Hold access.mu from capacity check through verification and publication.
+// The verifier commits the success event and any consumed factor atomically.
+func (a *API) admitSessionLocked(w http.ResponseWriter, r *http.Request, accountID string, verify func() error) error {
+	token := model.Random(32)
+	s := session{AccountID: accountID, CSRF: model.Random(32), Expires: time.Now().Add(sessionLifetime), Secure: a.secure(r)}
+
 	for k, old := range a.access.sessions {
 		if time.Now().After(old.Expires) {
 			a.access.revokeSessionLocked(k)
 		}
 	}
-	if len(a.access.sessions) >= 128 {
-		a.access.mu.Unlock()
-		problem(w, 429, "Too many active sessions")
-		return
+	// Replacing a cookie or the oldest session of this account frees a slot
+	// before applying the global limit. Switching accounts also revokes the presented cookie on success.
+	previous, replace := "", ""
+	if old, err := r.Cookie("awg_session"); err == nil {
+		if existing, ok := a.access.sessions[old.Value]; ok {
+			previous = old.Value
+			if existing.AccountID == accountID {
+				replace = old.Value
+			}
+		}
 	}
-	if old, e := r.Cookie("awg_session"); e == nil {
-		a.access.revokeSessionLocked(old.Value)
+	count, oldest := 0, ""
+	for token, existing := range a.access.sessions {
+		if existing.AccountID != accountID {
+			continue
+		}
+		count++
+		if oldest == "" || existing.Expires.Before(a.access.sessions[oldest].Expires) {
+			oldest = token
+		}
+	}
+	if replace == "" && count >= maxAccountSessions {
+		replace = oldest
+	}
+	if len(a.access.sessions) >= maxSessions && previous == "" && replace == "" {
+
+		problem(w, 429, "Too many active sessions")
+		return nil
+	}
+	if err := verify(); err != nil {
+		return err
+	}
+	if previous != "" && previous != replace {
+		a.access.revokeSessionLocked(previous)
+	}
+	if replace != "" {
+		a.access.revokeSessionLocked(replace)
 	}
 	if old, e := r.Cookie("awg_challenge"); e == nil {
 		delete(a.access.challenges, old.Value)
 	}
 	a.access.sessions[token] = s
-	a.access.mu.Unlock()
-	a.cookie(w, r, token, 12*3600)
+
+	a.cookie(w, r, token, int(sessionLifetime.Seconds()))
 	jsonReply(w, 200, map[string]string{"csrf": s.CSRF})
+	return nil
 }

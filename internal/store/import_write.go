@@ -13,9 +13,17 @@ import (
 // These helpers use the caller's transaction. None may commit or apply networking.
 func resetForImport(ctx context.Context, tx *sql.Tx, selective bool) error {
 	var err error
+	// Snapshot the initiating login before replacing the destination accounts.
+	action := "configuration.import"
+	if selective {
+		action = "configuration.import.selected"
+	}
+	if err = writeAudit(ctx, tx, AuditRecord{Actor: model.BootstrapAccountID, Action: action, Target: "server"}); err != nil {
+		return err
+	}
 	queries := []string{"UPDATE key_policy SET retain=1 WHERE id=1"}
 	if !selective {
-		queries = append([]string{"DELETE FROM devices", "DELETE FROM account_totp", "DELETE FROM mfa_attempts", "DELETE FROM device_observations", "DELETE FROM audit", "DELETE FROM accounts WHERE role='user'", "DELETE FROM accounts WHERE role='admin'"}, queries...)
+		queries = append([]string{"DELETE FROM devices", "DELETE FROM account_totp", "DELETE FROM mfa_attempts", "DELETE FROM device_observations", "DELETE FROM accounts WHERE role='user'", "DELETE FROM accounts WHERE role='admin'"}, queries...)
 	}
 	for _, query := range queries {
 		if _, err = tx.ExecContext(ctx, query); err != nil {
@@ -66,14 +74,15 @@ func (s *Store) importAccounts(ctx context.Context, tx *sql.Tx, before, in porta
 				if s.mfaBox == nil {
 					return fmt.Errorf("TOTP encryption unavailable")
 				}
+				factor := portable.RestoredFactor(old.MFA, *a.MFA)
 				sealed, e := s.mfaBox.Encrypt(a.ID, a.MFA.Secret)
 				if e != nil {
 					return e
 				}
-				if _, err = tx.ExecContext(ctx, "INSERT INTO account_totp(account_id,secret,last_step) VALUES(?,?,?)", a.ID, sealed, a.MFA.LastStep); err != nil {
+				if _, err = tx.ExecContext(ctx, "INSERT INTO account_totp(account_id,secret,last_step) VALUES(?,?,?)", a.ID, sealed, factor.LastStep); err != nil {
 					return err
 				}
-				for _, hash := range a.MFA.RecoveryHashes {
+				for _, hash := range factor.RecoveryHashes {
 					decoded, _ := base64.StdEncoding.Strict().DecodeString(hash)
 					if _, err = tx.ExecContext(ctx, "INSERT INTO recovery_codes(account_id,hash) VALUES(?,?)", a.ID, decoded); err != nil {
 						return err
@@ -108,13 +117,6 @@ func saveImportedState(ctx context.Context, tx *sql.Tx, state model.State, selec
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE metadata SET import_available=0 WHERE id=1"); err != nil {
-		return err
-	}
-	action := "configuration.import"
-	if selective {
-		action = "configuration.import.selected"
-	}
-	if err = writeAudit(ctx, tx, AuditRecord{Actor: model.BootstrapAccountID, Action: action, Target: "server"}); err != nil {
 		return err
 	}
 	return nil

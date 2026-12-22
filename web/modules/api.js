@@ -15,7 +15,22 @@ export function createAPI({
     const headers = {
       ...proof
     };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    let payload;
+    if (body?.archive instanceof Blob) {
+      const {
+        archive,
+        ...metadata
+      } = body;
+      const json = new TextEncoder().encode(JSON.stringify(metadata));
+      const length = new DataView(new ArrayBuffer(4));
+      length.setUint32(0, json.byteLength);
+      headers['Content-Type'] = 'application/vnd.awg-panel.transfer';
+      payload = new Blob([length, json, archive]);
+      json.fill(0);
+    } else if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      payload = JSON.stringify(body);
+    }
     if (method !== 'GET' || proof) headers['X-CSRF-Token'] = getSession().csrf;
     const networkChange = getSession().account?.role === 'superadmin' && method !== 'GET' && (path.startsWith('/peers') || path.startsWith('/accounts') || ['/addresses', '/transfer/import', '/network-reapply'].includes(path));
     if (networkChange) {
@@ -26,7 +41,7 @@ export function createAPI({
       response = await fetchRequest(`/api${path}`, {
         method,
         headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: payload,
         credentials: 'same-origin',
         cache: 'no-store',
         signal

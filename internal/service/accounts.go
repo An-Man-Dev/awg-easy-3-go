@@ -187,7 +187,7 @@ func (s *Service) writeAccountLocked(ctx context.Context, actor string, next sto
 	}
 	result, err := s.store.WriteAccount(actor, next, password, remove)
 	if err != nil {
-		if errors.Is(err, store.ErrSettingsConflict) || errors.Is(err, store.ErrAccountInUse) || errors.Is(err, store.ErrLoginInUse) {
+		if errors.Is(err, store.ErrSettingsConflict) || errors.Is(err, store.ErrAccountInUse) || errors.Is(err, store.ErrLoginInUse) || errors.Is(err, store.ErrArchiveCapacity) {
 			return store.Account{}, err
 		}
 		s.fail(err)

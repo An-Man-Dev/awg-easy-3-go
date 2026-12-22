@@ -139,6 +139,7 @@ def main():
                        f"http://{host}:{port}/", check=False).returncode == 0
 
         try:
+            run(*compose, "run", "--rm", "-T", "--no-deps", "panel", "--initialize")
             run(*compose, "up", "-d", "--no-build", "--wait", "--wait-timeout", "90")
             container = run(*compose, "ps", "-q", "panel").stdout.strip()
             inspected = json.loads(run("docker", "inspect", container).stdout)[0]
@@ -317,6 +318,8 @@ def main():
                 assert retained['activity'].get('lastHandshake'), "Recreation lost handshake history"
 
                 print("PASS: SQLite volume survives recreation; bootstrap secret ignored; sessions revoked; private files", flush=True)
+                # Stop the old endpoint before reusing its WireGuard identity.
+                run("docker", "stop", home_client)
             # Use a fresh client after recreation, and establish access BEFORE deletion.
             # A stale UDP client from the previous container is not a valid deletion baseline.
             server_ip = json.loads(run('docker', 'inspect', container).stdout)[0]['NetworkSettings']['Networks'][project + '_vpn']['IPAddress']

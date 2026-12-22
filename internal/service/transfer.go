@@ -4,8 +4,11 @@ import (
 	"awg-panel/internal/model"
 	"awg-panel/internal/portable"
 	"awg-panel/internal/store"
+	"bytes"
 	"context"
 	"errors"
+	"io"
+	"path/filepath"
 	"time"
 )
 
@@ -13,26 +16,32 @@ func (s *Service) requirements() portable.Requirements {
 	return portable.Requirements{Protocol: "amneziawg3", UDPPort: s.config.Port, PanelPort: s.config.PanelPort, IPv6: s.network.IPv6, Subnet4: "10.8.0.0/24", Subnet6: "fd42:8::/64"}
 }
 func (s *Service) ExportArchive(actor string, include bool, mode, secret string) ([]byte, error) {
+	var b bytes.Buffer
+	if err := s.WriteArchive(&b, actor, include, mode, secret); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+func (s *Service) ArchiveDirectory() string { return filepath.Dir(s.store.Path) }
+
+func (s *Service) WriteArchive(dst io.Writer, actor string, include bool, mode, secret string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.requireSuperadminLocked(actor); err != nil {
-		return nil, err
+		return err
 	}
 	if s.failed {
-		return nil, unavailable("service is stopping")
+		return unavailable("service is stopping")
 	}
-	snap, err := s.store.Snapshot()
-	if err != nil {
-		return nil, err
+	if err := s.store.WriteArchive(dst, s.requirements(), include, mode, secret); err != nil {
+		return err
 	}
-	snap.Requirements = s.requirements()
-	snap.ClientKeysIncluded = include
-	if !include {
-		for i := range snap.State.Peers {
-			snap.State.Peers[i].PrivateKey = ""
-		}
+	target := "server.without-client-keys"
+	if include {
+		target = "server.with-client-keys"
 	}
-	return portable.Encrypt(snap, mode, secret)
+	return s.store.RecordAudit(store.AuditRecord{Actor: actor, Action: "configuration.export.prepared", Target: target})
 }
 func (s *Service) CheckImport(actor string, in portable.Snapshot) (string, error) {
 	_, fingerprint, err := s.PreviewImport(actor, in)
@@ -50,6 +59,7 @@ func (s *Service) PreviewImport(actor string, in portable.Snapshot) (portable.Sn
 	if err := in.Validate(); err != nil {
 		return portable.Snapshot{}, "", invalid(err)
 	}
+
 	if in.Requirements != s.requirements() {
 		return portable.Snapshot{}, "", invalidMessage("protocol, UDP/panel ports, VPN subnets and effective IPv6 must match this server")
 	}
@@ -182,4 +192,13 @@ func (s *Service) TransferInfo(actor string) (portable.Requirements, bool, error
 		return portable.Requirements{}, false, err
 	}
 	return s.requirements(), !s.failed && s.store.ImportAvailable(), nil
+}
+
+func (s *Service) ArchiveUsage(actor string) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.requireSuperadminLocked(actor); err != nil {
+		return 0, err
+	}
+	return s.store.ArchiveUsage()
 }

@@ -5,6 +5,7 @@ import (
 	"awg-panel/internal/model"
 	"bytes"
 	"encoding/base64"
+	"strings"
 	"testing"
 	"time"
 )
@@ -87,7 +88,58 @@ func TestSnapshotValidation(t *testing.T) {
 	if s.Validate() == nil {
 		t.Fatal("orphaned device")
 	}
-	if _, err := Decrypt(make([]byte, MaxSize+1), "archive-test-password"); err == nil {
-		t.Fatal("oversized accepted")
+	if _, err := Decrypt([]byte("AWGPACK1"), "archive-test-password"); err == nil {
+		t.Fatal("obsolete archive header accepted")
+	}
+}
+
+func TestArchiveCapacityAndBoundRecovery(t *testing.T) {
+	current, in := fixture(t), fixture(t)
+	source := in.Accounts[0]
+	source.ID, source.Login, source.Role = "source", "source", "admin"
+	source.MFA = &MFA{Secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", RecoveryHashes: []string{base64.StdEncoding.EncodeToString(make([]byte, 32))}}
+	in.Accounts = append(in.Accounts, source)
+	target := source
+	target.ID, target.Login, target.MFA = "target", "target", nil
+	current.Accounts = append(current.Accounts, target)
+	choice := Selection{Accounts: []AccountChoice{{ID: source.ID, TargetID: target.ID, Action: "replace", TOTP: true}}}
+	if _, _, err := Merge(current, in, choice); err == nil {
+		t.Fatal("remapped recovery hashes accepted")
+	}
+	choice.Accounts[0].TOTP = false
+	if _, _, err := Merge(current, in, choice); err != nil {
+		t.Fatal(err)
+	}
+	in.Accounts = make([]Account, MaxAccounts+1)
+	if in.Validate() == nil {
+		t.Fatal("excess accounts accepted")
+	}
+}
+
+func TestRecoveryPreviewAfterRotation(t *testing.T) {
+	incoming := fixture(t)
+	a := &incoming.Accounts[0]
+	a.MFA = &MFA{Secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", LastStep: 2, RecoveryHashes: []string{base64.StdEncoding.EncodeToString(make([]byte, 32))}}
+	if err := incoming.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	old := *a
+	old.MFA = &MFA{Secret: a.MFA.Secret + "\r\n", LastStep: 5, RecoveryHashes: []string{base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))}}
+	current := Snapshot{Accounts: []Account{old}}
+	warnings := incoming.RecoveryWarnings(current)
+	if len(warnings) != 1 || !strings.Contains(warnings[0], a.Login) {
+		t.Fatal("missing account warning", warnings)
+	}
+	restored := RestoredFactor(old.MFA, *a.MFA)
+	if restored.LastStep != 5 || len(restored.RecoveryHashes) != 0 {
+		t.Fatal("restored obsolete credentials")
+	}
+	old.MFA.RecoveryHashes = a.MFA.RecoveryHashes
+	if len(incoming.RecoveryWarnings(current)) != 0 {
+		t.Fatal("unexpected warning")
+	}
+	a.MFA.Secret = old.MFA.Secret
+	if incoming.Validate() == nil {
+		t.Fatal("accepted noncanonical secret")
 	}
 }

@@ -27,7 +27,7 @@ func TestOperationErrorsDoNotExposeInternalDetails(t *testing.T) {
 		{"wrapped validation", fmt.Errorf("private-key-fixture: %w", &service.Failure{Kind: service.InvalidInput, Message: "Invalid name"}), 400, 400, "Invalid name"},
 		{"stopping", &service.Failure{Kind: service.Unavailable, Message: "service is stopping"}, 400, 503, "service is stopping"},
 		{"missing", service.ErrAccess, 400, 404, service.ErrAccess.Error()},
-		{"archive", archiveError, 400, 400, "unsupported or oversized archive"},
+		{"archive", archiveError, 400, 400, "cannot decrypt archive"},
 		{"uncertain commit", fmt.Errorf("private-key-fixture: %w", store.ErrImportCommit), 409, 503, "Import outcome is uncertain"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -42,7 +42,7 @@ func TestOperationErrorsDoNotExposeInternalDetails(t *testing.T) {
 			if w.Code != tc.status || !strings.Contains(body.Error, tc.message) {
 				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 			}
-			if strings.Contains(w.Body.String(), "private-key-fixture") {
+			if strings.Contains(w.Body.String(), "private-key-fixture") || strings.Contains(w.Body.String(), "not-a-real-secret") {
 				t.Fatal("internal error escaped")
 			}
 		})

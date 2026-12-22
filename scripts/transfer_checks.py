@@ -51,9 +51,9 @@ def check_transfer(base, password, run, compose, container, image, server_ip,
         secret = secrets.token_urlsafe(24) if include else base64.b64encode(secrets.token_bytes(32)).decode()
         data = source.api('/transfer/export', 'POST', dict(code=source.next_totp(),
                          includeClientKeys=include, mode=mode, secret=secret))
-        assert data[:8] == b'AWGPACK1'
+        assert data[:8] == b'AWGPACK3'
         assert password.encode() not in data and setup['secret'].encode() not in data
-        archives.append((include, secret, base64.b64encode(data).decode()))
+        archives.append((include, secret, data))
     run(*compose, 'stop', 'panel')
     run('docker', 'stop', original)
 
@@ -75,6 +75,7 @@ def check_transfer(base, password, run, compose, container, image, server_ip,
                        AWG_PASSWORD_FILE='/run/secrets/admin-password', AWG_IPV6_MODE='auto' if ipv6 else 'disabled')
             for key, value in env.items():
                 args += ['-e', key + '=' + value]
+            run(*args[:2], "--rm", *args[5:], image, "--initialize")
             run(*args, image)
             for _ in range(60):
                 if run('docker', 'exec', name, './awg-panel', '--healthcheck', check=False).returncode == 0:

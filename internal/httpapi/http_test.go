@@ -83,7 +83,7 @@ func testAPI(t *testing.T, fresh ...bool) *apiFixture {
 			t.Fatal(err)
 		}
 	}
-	s, err = st.Load()
+	_, err = st.Load()
 	if err != nil {
 		t.Fatal(err)
 	}

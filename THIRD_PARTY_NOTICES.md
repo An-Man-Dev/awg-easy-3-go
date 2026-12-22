@@ -33,12 +33,15 @@ the MIT License for this project's original code.
 | AmneziaWG Go | `b5928efb6ca19f0153958460c3d141f04abc5c2e` | MIT | https://github.com/amnezia-vpn/amneziawg-go |
 | AmneziaWG Tools | `ee0f0a9aa34ff0a0da4b3433b9512781cfe02843` | See upstream COPYING and individual file headers (GPL-2.0 / MIT) | https://github.com/amnezia-vpn/amneziawg-tools |
 | go-qrcode | `da1b6568686e` | MIT | https://github.com/skip2/go-qrcode |
+| sio-go | `v0.3.1` | MIT | https://github.com/secure-io/sio-go |
+| x/crypto | `v0.48.0` | BSD-3-Clause | https://go.googlesource.com/crypto |
+| x/sys | `v0.41.0` | BSD-3-Clause | https://go.googlesource.com/sys |
 | go-sqlite3 | `v1.14.53` | MIT | https://github.com/mattn/go-sqlite3 |
 | SQLite amalgamation | `3.54.1`, bundled by go-sqlite3 | Public domain | https://sqlite.org/copyright.html |
 | Go runtime and standard library | Go 1.27 builder toolchain | BSD-style | https://go.dev/LICENSE |
 | Alpine Linux packages | Alpine 3.24 runtime repositories | Individual package licenses | https://pkgs.alpinelinux.org/packages?branch=v3.24 |
 
-The image includes upstream AWG, QR and SQLite driver license texts under
+The image includes upstream AWG, QR, streaming encryption, Go module and SQLite driver license texts under
 `/usr/share/licenses/awg-panel/`, and the exact AmneziaWG Tools source archive
 under `/usr/share/awg-panel/amneziawg-tools-source.tar.gz`. Redistributors must
 retain notices and satisfy the licenses of all included components, including

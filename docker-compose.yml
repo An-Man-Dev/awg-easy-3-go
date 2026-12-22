@@ -5,6 +5,7 @@ services:
     build:
       context: .
     image: awg-panel:local
+    # First installation requires docker compose run --rm --no-deps panel --initialize
     restart: unless-stopped
     init: true
     read_only: true

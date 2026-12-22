@@ -27,7 +27,11 @@ class Client:
         if path == '/login' and body:
             self.password = body.get('password', '')
         payload = None
-        if body is not None:
+        if isinstance(body, dict) and isinstance(body.get('archive'), bytes):
+            metadata = json.dumps({k: v for k, v in body.items() if k != 'archive'}).encode()
+            headers['Content-Type'] = 'application/vnd.awg-panel.transfer'
+            payload = len(metadata).to_bytes(4, 'big') + metadata + body['archive']
+        elif body is not None:
             headers['Content-Type'] = 'application/json'
             payload = json.dumps(body).encode()
         req = urllib.request.Request(self.base + '/api' + path, data=payload, headers=headers, method=method)
@@ -155,6 +159,11 @@ def check_accounts(api, base, password, run, compose, container, server_ip,
     assert fetch(clients[own['id']]), 'Account transfer changed working VPN identity'
     entries = api('/audit')
     assert any(e['action'] == 'device.create' and e['actor'] == user['id'] for e in entries)
-    assert all(set(e) == {'id', 'at', 'actor', 'action', 'target'} for e in entries)
+    required = {'id', 'at', 'actor', 'action', 'target'}
+    logins = {account['id']: account['login'] for account in api('/accounts')}
+    for entry in entries:
+        assert required <= entry.keys() <= required | {'actorLogin'}
+        if 'actorLogin' in entry:
+            assert entry['actorLogin'] == logins[entry['actor']]
     assert password not in json.dumps(entries)
     print('PASS: account transfer preserves profiles; transactional audit contains metadata only', flush=True)

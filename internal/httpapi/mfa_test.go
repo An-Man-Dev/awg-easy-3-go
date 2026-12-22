@@ -207,3 +207,24 @@ func TestAdminResetMFAAuthorizationAndPendingChallenges(t *testing.T) {
 	}
 	responseCookie(t, w, "awg_session")
 }
+
+func TestLoginAdmissionCapacityBeforeRecovery(t *testing.T) {
+	a := testAPI(t)
+	root := accountSession(a, model.BootstrapAccountID)
+	_, codes := enableHTTP(t, a, root)
+	w := mfaRequest(a, "POST", "/api/login", map[string]string{"password": "test-password-12345"}, nil)
+	challenge := responseCookie(t, w, "awg_challenge")
+	for len(a.access.sessions) < maxSessions {
+		accountSession(a, "other")
+	}
+	verify := func() int {
+		return mfaRequest(a, "POST", "/api/login/verify", map[string]string{"code": codes[0]}, challenge).Code
+	}
+	if status := verify(); status != 429 {
+		t.Fatal(status)
+	}
+	delete(a.access.sessions, root.Value)
+	if status := verify(); status != 200 {
+		t.Fatal("recovery code lost", status)
+	}
+}

@@ -21,15 +21,15 @@ The superadministrator can see network application status: `applying`, `applied`
 
 You can reapply the saved configuration when needed. This requires confirmation and does not rotate keys, though VPN connections may briefly drop.
 
-The activity log displays the latest 100 entries. For global settings, it records the names of changed fields without secret values. A save event confirms a database change; check network application status separately.
+The activity log keeps up to 10,000 events and displays 100 per page. Consecutive failures of the same sign-in check for the same account within a calendar minute share one entry with a counter. For global settings, it records the names of changed fields without secret values. A save event confirms a database change; check network application status separately.
 
 ## Updates
 
-While the project is in pre-alpha, check that the intended application version supports your database schema and archive format before updating. The current versions are schema 10 and archive v2. Older schemas are rejected without an automatic upgrade or reset.
+While the project is in pre-alpha, check that the intended application version supports your database schema and archive format before updating. The current versions are schema 10 and archive v3. Older schemas are rejected without an automatic upgrade or reset.
 
 Replacing the image does not convert a database from schema 9 to 10. Changing only `PRAGMA user_version` is also insufficient: the database structure must match the declared version.
 
-For a compatible update of an installer deployment:
+For an older installation, first replace `/opt/awg-panel/install.sh` with the script from the intended repository revision: the old installer does not gain these checks or rollback behavior until it is replaced. Then, for a compatible update:
 
 ```sh
 sudo /opt/awg-panel/install.sh --update
@@ -37,7 +37,9 @@ sudo /opt/awg-panel/install.sh --update
 
 The update uses the installed `install.conf`, downloads `main`, rebuilds the image and web resources, then recreates the container and waits for a successful healthcheck. Data remains in `/opt/awg-panel/data`. Unused Docker images and build cache are pruned afterwards.
 
-The installer does not create backups or roll back the database automatically. It may restore the previous web-resource symlink after a failure, but that does not return the whole application to its earlier version.
+Before switching versions, the candidate image checks the existing database read-only. An incompatible schema stops the update before the installed configuration changes. Each image gets a separate tag. If startup fails, the installer restores the previous Compose file, settings, initial password file and web resources, then starts the previous image. If recovery also fails, it reports where the saved installation files remain.
+
+This rolls back installation components, not application state: no data backups are created and database changes are not undone. Previous tagged images are retained; remove unwanted versions after verifying the update. Recovery covers command failures and ordinary interruptions, but cannot run after a power loss or `SIGKILL`.
 
 For direct Compose, check out the intended source revision and run the following command with your existing overlay files:
 
@@ -95,3 +97,5 @@ sudo docker compose up -d --wait
 The command `docker compose down` stops containers and removes the project network. Adding `-v` also deletes named volumes, which hold the database and keys in a direct Compose installation. Omit this option for a normal restart.
 
 Installer deployments store data in the mounted directory `/opt/awg-panel/data`, rather than the named volume used by the repository’s Compose configuration.
+
+Updates require an initialized `data/panel.db`. If it is missing, check the data mount. If the first startup fails, keep `admin-password` and `install.conf` and retry the regular installation. The installer reuses the saved password even if the original configuration omitted it.

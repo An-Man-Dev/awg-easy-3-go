@@ -2,6 +2,7 @@ package store
 
 import (
 	"awg-panel/internal/auth"
+	"awg-panel/internal/model"
 	"context"
 	"errors"
 	"time"
@@ -47,6 +48,32 @@ func (s *Store) ReplacePassword(id, expected, password string, proofs ...string)
 		return ErrCredentialsChanged
 	}
 	if err = writeAudit(ctx, tx, AuditRecord{Actor: id, Action: "account.password", Target: id}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// RecoverAdminPassword is only for the offline CLI, with the exclusive store lock.
+func (s *Store) RecoverAdminPassword(password string) error {
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, "UPDATE accounts SET password_hash=?,revision=revision+1 WHERE id=? AND role='superadmin' AND enabled=1", hash, model.BootstrapAccountID)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		return ErrCredentialsChanged
+	}
+	if err = writeAudit(ctx, tx, AuditRecord{Actor: "local-owner", Action: "account.password.recover", Target: model.BootstrapAccountID}); err != nil {
 		return err
 	}
 	return tx.Commit()
