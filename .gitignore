@@ -1,0 +1,21 @@
+# Local configuration and private data
+/.env
+/.env.*
+!/.env.example
+/install.conf
+/data/
+/secrets/
+/.aws/
+*.key
+*.pem
+*.awgbackup
+/awg-archive-key.txt
+
+# Build and test output
+/awg-panel
+/dist/
+/coverage.out
+/internal/clientassets/bundle/profile.wasm
+/internal/clientassets/bundle/wasm_exec.js
+__pycache__/
+*.tmp

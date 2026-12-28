@@ -1,0 +1,61 @@
+name: Repository checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+          check-latest: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install formatters
+        run: python -m pip install -r scripts/format-requirements.txt
+      - name: Check source, backend and frontend modules
+        run: python scripts/check.py --full
+      - name: Check reachable Go vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags=sqlite_omit_load_extension ./internal/... ./cmd/...
+
+  runtime-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TRIVY: aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build runtime image
+        run: |
+          docker build --pull -t awg-panel:check .
+          docker image save -o "$RUNNER_TEMP/panel.tar" awg-panel:check
+      - name: Scan runtime packages and binaries
+        run: |
+          mkdir -p "$RUNNER_TEMP/trivy"
+          scanner=(docker run --rm --cap-drop ALL --security-opt no-new-privileges
+            --user "$(id -u):$(id -g)" --read-only --tmpfs /tmp
+            -v "$RUNNER_TEMP/trivy:/cache")
+          options=(image --cache-dir /cache --disable-telemetry --no-progress)
+          "${scanner[@]}" "$TRIVY" "${options[@]}" --download-db-only
+          "${scanner[@]}" --network none -v "$RUNNER_TEMP/panel.tar:/panel.tar:ro" \
+            "$TRIVY" "${options[@]}" --skip-db-update --offline-scan --scanners vuln \
+            --severity HIGH,CRITICAL --exit-code 1 --input /panel.tar
