@@ -1,5 +1,4 @@
 export function createConfirmation({
-  getCurrentPanel,
   getTargetName,
   notify
 }) {
@@ -12,14 +11,13 @@ export function createConfirmation({
       pendingConfirmation = null;
       clearTimeout(p.timer);
       $('action-proof').value = '';
-      $('action-confirmation').hidden = true;
+      $('action-confirmation').close();
       p.reject(new Error('Action cancelled.'));
     }
   }
 
   function requestActionProof(path, method, body, mode) {
     if (pendingConfirmation) return Promise.reject(new Error('Another confirmation is already pending.'));
-    const previous = getCurrentPanel();
     const id = path.split('/')[2];
     const target = getTargetName(id);
     const labels = {
@@ -41,38 +39,32 @@ export function createConfirmation({
     input.inputMode = mode === 'totp' ? 'numeric' : 'text';
     input.maxLength = mode === 'totp' ? 6 : 256;
     $('action-proof-label').textContent = mode === 'totp' ? 'Authenticator code' : 'Current password';
-    // Keep the underlying form intact until the pending request is confirmed or cancelled.
-    $(previous).hidden = true;
-    $('action-confirmation').hidden = false;
+    $('action-help').hidden = mode !== 'totp';
+    $('action-confirmation').querySelector('.dialog-status')?.remove();
+    $('action-confirmation').showModal();
     input.focus();
     return new Promise((resolve, reject) => {
       pendingConfirmation = {
         resolve,
         reject,
-        previous,
         mode,
-        timer: setTimeout(() => finishActionProof(false), 120000)
+        timer: setTimeout(cancelActionProof, 120000)
       };
     });
   }
 
-  function finishActionProof(accept) {
+  function finishActionProof() {
     const p = pendingConfirmation;
     if (!p) return;
     const value = $('action-proof').value;
-    if (accept && p.mode === 'totp' && !/^\d{6}$/.test(value)) {
+    if (p.mode === 'totp' && !/^\d{6}$/.test(value)) {
       notify('Enter a six-digit authenticator code.', true);
       return;
     }
     pendingConfirmation = null;
     clearTimeout(p.timer);
     $('action-proof').value = '';
-    $('action-confirmation').hidden = true;
-    $(p.previous).hidden = false;
-    if (!accept) {
-      p.reject(new Error('Action cancelled.'));
-      return;
-    }
+    $('action-confirmation').close();
     p.resolve(p.mode === 'totp' ? {
       'X-Action-TOTP': value
     } : {
@@ -83,9 +75,14 @@ export function createConfirmation({
   function init() {
     $('action-confirm-form').addEventListener('submit', e => {
       e.preventDefault();
-      finishActionProof(true);
+      finishActionProof();
     });
-    $('action-cancel').addEventListener('click', () => finishActionProof(false));
+    $('action-confirmation').addEventListener('cancel', event => {
+      event.preventDefault();
+      cancelActionProof();
+    });
+    $('action-close').addEventListener('click', cancelActionProof);
+    $('action-cancel').addEventListener('click', cancelActionProof);
     window.addEventListener('pagehide', cancelActionProof);
 
   }

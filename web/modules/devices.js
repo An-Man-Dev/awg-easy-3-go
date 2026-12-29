@@ -228,7 +228,6 @@ export function createDevices({
     $('device-key-source').querySelector('[value=browser]').disabled = getSession().account.retainKeys;
     $('device-key-source').value = getSession().account.retainKeys ? 'server' : 'browser';
     updateKeySource();
-    editing = peer?.id || null;
     $('device-title').textContent = peer ? 'Edit device' : 'Add device';
     $('device-name').value = peer?.name || '';
     $('device-group').value = peer?.group || 'home';
@@ -246,6 +245,7 @@ export function createDevices({
     sharePeerID = '';
     shareKeyVersion = '';
     shareNoStoredKey = false;
+    $('discard-profile').hidden = true;
     $('share-storage').textContent = '';
     qrFrames.forEach(url => URL.revokeObjectURL(url));
     qrFrames = [];
@@ -365,6 +365,7 @@ export function createDevices({
 
   function updateKeySource() {
     const mode = $('device-key-source').value;
+    $('device-save-help').hidden = Boolean(editing) || mode === 'external' || getSession().account.retainKeys;
     $('device-public-field').hidden = mode !== 'external';
     $('device-public-key').required = mode === 'external' && !editing;
     $('device-key-help').textContent = mode === 'browser' ? 'The private key, configuration and QR code are generated locally. Save the profile before leaving this page.' : mode === 'external' ? 'The server stores no client private key. The download is a template, not a ready-to-import profile.' : '';
@@ -440,7 +441,18 @@ export function createDevices({
       if (qrTimer) pauseQr();
       else playQr();
     });
-    $('share-dialog').addEventListener('close', clearShare);
+    $('share-dialog').addEventListener('dismiss', clearShare);
+    $('share-dialog').addEventListener('before-dismiss', event => {
+      if (!shareNoStoredKey || !$('vpn-link').value) return;
+      event.preventDefault();
+      $('discard-profile').hidden = false;
+      $('keep-profile').focus();
+    });
+    $('keep-profile').addEventListener('click', () => {
+      $('discard-profile').hidden = true;
+      $('share-dialog').querySelector('.close-dialog').focus();
+    });
+    $('discard-confirm').addEventListener('click', () => closePanel('share-dialog'));
     $('download').addEventListener('click', event => {
       event.preventDefault();
       if ($('download').disabled || !checkShareExpiry()) return;

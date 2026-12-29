@@ -52,7 +52,6 @@ const {
   closePanel
 } = navigation;
 const confirmation = createConfirmation({
-  getCurrentPanel: () => navigation.currentPanel,
   getTargetName: id => accounts.find(a => a.id === id)?.login || deviceSection.getTargetName(id),
   notify: (...args) => notify(...args)
 });
@@ -137,21 +136,26 @@ const keyPolicySection = createKeyPolicy({
 });
 
 const notify = (message, error = false) => {
-  $('notice').textContent = message;
-  $('notice').className = error ? 'notice error' : 'notice';
-  $('notice').hidden = !message;
-  const dialog = navigation.currentPanel !== 'login-view' ? $(navigation.currentPanel) : null;
-  if (dialog) {
-    let status = dialog.querySelector('.dialog-status');
+  const popup = $('action-confirmation').open ? $('action-confirmation') : document.querySelector('dialog.popup[open]');
+  let status = $('notice');
+  if (popup) {
+    status.hidden = true;
+    status = popup.querySelector('.dialog-status');
     if (!status) {
       status = document.createElement('p');
       status.setAttribute('role', 'status');
-      dialog.append(status);
+      popup.append(status);
     }
-    status.className = `dialog-status notice${error ? ' error' : ''}`;
-    status.textContent = message;
-    status.hidden = !message;
+    status.className = 'dialog-status notice';
+  } else {
+    status.className = 'notice';
   }
+  status.classList.toggle('error', error);
+  status.textContent = message;
+  status.hidden = !message;
+  if (popup && message) status.scrollIntoView({
+    block: 'nearest'
+  });
 };
 
 function signedOut() {
@@ -254,7 +258,19 @@ function showServerName(name) {
   document.title = `${name} · AWG Panel`;
 }
 
-for (const b of document.querySelectorAll('.close-dialog')) b.addEventListener('click', () => closePanel(b.closest('.panel').id));
+for (const button of document.querySelectorAll('.close-dialog')) {
+  const panel = button.closest('.panel, .popup');
+  button.addEventListener('click', () => {
+    const request = new Event('before-dismiss', {
+      cancelable: true
+    });
+    if (panel.dispatchEvent(request)) closePanel(panel.id);
+  });
+  panel.addEventListener('cancel', event => {
+    event.preventDefault();
+    button.click();
+  });
+}
 try {
   document.documentElement.dataset.theme = localStorage.getItem('awg-theme') || '';
 } catch (_) {

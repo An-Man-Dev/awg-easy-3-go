@@ -347,6 +347,15 @@ details[open] .network-toggle::after {
   margin-bottom: 18px
 }
 
+#accounts-dialog .dialog-heading {
+  flex-wrap: wrap;
+  gap: 10px
+}
+
+#accounts-dialog .dialog-heading .actions {
+  margin: 0
+}
+
 .dialog-heading h2,
 .page-heading h1 {
   margin: 0
@@ -493,7 +502,7 @@ legend {
 
 .toolbar input,
 .toolbar select {
-  margin-bottom: 0
+  margin: 6px 0 0
 }
 
 .search-label {
@@ -687,10 +696,6 @@ legend {
   margin-top: 16px
 }
 
-#notice:not([hidden])~.panel .dialog-status {
-  display: none
-}
-
 .account-list {
   display: grid;
   gap: 8px
@@ -731,12 +736,96 @@ legend {
   border-radius: 6px
 }
 
-#share-dialog {
-  max-width: 760px
+dialog.popup {
+  width: min(480px, 100% - 24px);
+  max-width: none;
+  max-height: calc(100% - 32px);
+  padding: clamp(16px, 3vw, 24px);
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 16px 56px rgb(0 0 0 / 22%);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain
 }
 
-#share-dialog textarea {
-  max-width: 760px
+.popup::backdrop {
+  background: rgb(0 0 0 / 46%)
+}
+
+.popup .dialog-heading {
+  align-items: center;
+  margin-bottom: 14px
+}
+
+.popup .dialog-heading button {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  padding: 0;
+  font-size: 22px
+}
+
+.popup .actions:last-child,
+.profile-content p:last-child,
+.popup .dialog-status {
+  margin-bottom: 0
+}
+
+#share-dialog #qr {
+  margin: 0 auto 16px
+}
+
+.popup .notice.error {
+  background: var(--card);
+  border-color: var(--danger)
+}
+
+@media(min-width:760px) {
+  #share-dialog:has(#qr:not([hidden])) {
+    width: min(840px, 100% - 48px)
+  }
+
+  .profile-content:has(#qr:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 384px) minmax(300px, 1fr);
+    gap: 24px
+  }
+
+  #share-dialog #qr {
+    margin-bottom: 0
+  }
+
+  #qr-controls {
+    margin: 12px 0 0
+  }
+}
+
+#qr-controls {
+  justify-content: center
+}
+
+#account-edit-dialog {
+  width: min(540px, 100% - 24px)
+}
+
+.account-limits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px
+}
+
+.account-limits>div {
+  flex: 2 1 170px
+}
+
+#account-quota-field {
+  flex: 1 1 100px
+}
+
+#action-confirmation {
+  width: min(420px, 100% - 24px)
 }
 
 #recovery-codes {
@@ -902,7 +991,7 @@ hr {
   }
 }
 
-html:has(#mobile-menu[open]) {
+html:has(dialog[open]) {
   overflow: hidden
 }
 

@@ -69,6 +69,10 @@ function dom(t) {
   class Element extends EventTarget {
     hidden = true; value = ''; textContent = ''; checked = false;
     attributes = new Map();
+    open = false;
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    querySelector() { return null; }
     focus() {}
     setAttribute(k, v) { this.attributes.set(k, v); }
     removeAttribute(k) { this.attributes.delete(k); }
@@ -90,22 +94,24 @@ test('navigation closes the old panel exactly once and preserves parent navigati
   const get = dom(t);
   const navigation = createNavigation({ getSession: () => session, getDeviceOwner: () => 'owner' });
   let closed = 0;
-  get('accounts-dialog').addEventListener('close', () => closed++);
-  navigation.openPanel('accounts-dialog');
-  navigation.openPanel('account-edit-dialog');
+  get('security-dialog').addEventListener('close', () => closed++);
+  navigation.openPanel('security-dialog');
+  navigation.openPanel('totp-setup-dialog');
   assert.equal(closed, 1);
-  navigation.closePanel('account-edit-dialog');
-  assert.equal(navigation.currentPanel, 'accounts-dialog');
-  assert.equal(get('accounts-dialog').hidden, false);
+  navigation.closePanel('totp-setup-dialog');
+  assert.equal(navigation.currentPanel, 'security-dialog');
+  assert.equal(get('security-dialog').hidden, false);
 });
 
 test('settings confirmation names DNS and routes and returns to the edited form', async t => {
   const get = dom(t);
-  const confirmation = createConfirmation({ getCurrentPanel: () => 'settings-dialog', getTargetName: () => '', notify() {} });
+  const confirmation = createConfirmation({ getTargetName: () => '', notify() {} });
   confirmation.init();
   get('settings-dialog').hidden = false;
   get('settings-dns1').value = '9.9.9.9';
   const pending = confirmation.request('/settings', 'PUT', {}, 'totp');
+  assert.equal(get('action-confirmation').open, true);
+  assert.equal(get('settings-dialog').hidden, false);
   const description = get('action-description').textContent;
   get('action-proof').value = '123456';
   get('action-confirm-form').dispatchEvent(new Event('submit'));
@@ -117,7 +123,7 @@ test('settings confirmation names DNS and routes and returns to the edited form'
 
 test('password confirmation preserves UTF-8 and surrounding spaces in Fetch headers', async t => {
   const get = dom(t);
-  const confirmation = createConfirmation({ getCurrentPanel: () => 'dashboard', getTargetName: () => 'device', notify() {} });
+  const confirmation = createConfirmation({ getTargetName: () => 'device', notify() {} });
   confirmation.init();
   const pending = confirmation.request('/peers/device', 'DELETE', {}, 'password');
   const password = '  Пароль с пробелами  ';
@@ -129,14 +135,15 @@ test('password confirmation preserves UTF-8 and surrounding spaces in Fetch head
 
 test('confirmation restores the form, clears input and rejects on cancellation', async t => {
   const get = dom(t);
-  const confirmation = createConfirmation({ getCurrentPanel: () => 'dashboard', getTargetName: () => 'device', notify() {} });
+  const confirmation = createConfirmation({ getTargetName: () => 'device', notify() {} });
   confirmation.init();
+  get('dashboard').hidden = false;
   const pending = confirmation.request('/peers/device', 'DELETE', {}, 'totp');
   get('action-proof').value = '123456';
   get('action-cancel').dispatchEvent(new Event('click'));
   await assert.rejects(pending, /cancelled/);
   assert.equal(get('action-proof').value, '');
-  assert.equal(get('action-confirmation').hidden, true);
+  assert.equal(get('action-confirmation').open, false);
   assert.equal(get('dashboard').hidden, false);
 });
 

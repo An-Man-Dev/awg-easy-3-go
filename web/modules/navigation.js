@@ -5,18 +5,12 @@ export function createNavigation({
   const $ = id => document.getElementById(id);
   let currentPanel = 'login-view';
   const panelParents = {
-    'account-edit-dialog': 'accounts-dialog',
-    'account-delete-dialog': 'accounts-dialog',
-    'admin-totp-dialog': 'accounts-dialog',
     'totp-setup-dialog': 'security-dialog',
     'recovery-dialog': 'security-dialog',
     'purge-dialog': 'key-policy-dialog'
   };
   const panelNav = {
     'accounts-dialog': 'accounts',
-    'account-edit-dialog': 'accounts',
-    'account-delete-dialog': 'accounts',
-    'admin-totp-dialog': 'accounts',
     'settings-dialog': 'settings',
     'key-policy-dialog': 'key-policy',
     'purge-dialog': 'key-policy',
@@ -38,6 +32,13 @@ export function createNavigation({
 
   function openPanel(id) {
     if (!getSession().csrf || !getSession().account) return;
+    const panel = $(id);
+    if (panel.tagName === 'DIALOG') {
+      panel.querySelector('.dialog-status')?.remove();
+      panel.showModal();
+      panel.scrollTop = 0;
+      return;
+    }
     if (id !== currentPanel) {
       hidePanel(currentPanel);
       currentPanel = id;
@@ -53,13 +54,22 @@ export function createNavigation({
   }
 
   function closePanel(id) {
-    if ($(id).hidden) return;
+    const panel = $(id);
+    if (panel.tagName === 'DIALOG') {
+      if (panel.open) {
+        panel.close();
+        panel.dispatchEvent(new Event('dismiss'));
+      }
+      return;
+    }
+    if (panel.hidden) return;
     hidePanel(id);
     if (!getSession().csrf || !getSession().account) return;
     openPanel(panelParents[id] || 'dashboard');
   }
 
   function reset() {
+    for (const popup of document.querySelectorAll('dialog.popup[open]')) closePanel(popup.id);
     for (const panel of document.querySelectorAll('.panel')) hidePanel(panel.id);
     currentPanel = 'login-view';
     $('navigation').hidden = true;

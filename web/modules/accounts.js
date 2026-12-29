@@ -37,7 +37,6 @@ export function createAccounts({
         deletingAccount = a;
         $('account-delete-confirm').checked = false;
         $('account-delete-name').textContent = `Delete “${a.login}”?`;
-        closePanel('accounts-dialog');
         openPanel('account-delete-dialog');
         notify('');
       }, 'quiet danger-text'));
@@ -59,6 +58,8 @@ export function createAccounts({
     const user = $('account-role').value === 'user';
     const unlimited = $('account-role').value === 'superadmin';
     $('account-quota-field').hidden = unlimited;
+    $('account-quota-help').hidden = unlimited;
+    $('account-access-help').hidden = $('account-enabled').disabled;
     $('account-quota').disabled = unlimited || getSession().account.role !== 'superadmin';
     $('account-manager-field').hidden = !user || getSession().account.role === 'admin';
     $('account-manager').required = user;
@@ -91,10 +92,8 @@ export function createAccounts({
     $('account-password-optional').hidden = !value;
     $('account-self-note').hidden = !self;
     accountFields();
-    closePanel('accounts-dialog');
     openPanel('account-edit-dialog');
     notify('');
-    $('account-login').focus();
   }
 
   function reset() {
@@ -111,9 +110,9 @@ export function createAccounts({
     $('account-add').addEventListener('click', () => editAccount());
     $('account-role').addEventListener('change', accountFields);
     $('account-enabled').addEventListener('change', accountFields);
-    $('account-edit-dialog').addEventListener('close', () => {
-      $('account-password').value = '';
-      $('account-block-confirm').checked = false;
+    $('account-edit-dialog').addEventListener('dismiss', () => {
+      editingAccount = null;
+      $('account-form').reset();
     });
     $('account-form').addEventListener('submit', event => {
       event.preventDefault();
@@ -136,7 +135,6 @@ export function createAccounts({
         if (getSession().account.role === 'superadmin' && role !== 'superadmin') next.deviceLimit = Number($('account-quota').value);
         const self = editingAccount?.id === getSession().account.accountId;
         await api(editingAccount ? `/accounts/${editingAccount.id}` : '/accounts', editingAccount ? 'PUT' : 'POST', next);
-        $('account-password').value = '';
         closePanel('account-edit-dialog');
         if (self) {
           signedOut();

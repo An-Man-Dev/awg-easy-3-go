@@ -86,7 +86,6 @@ export function createSecurity({
     $('admin-totp-code-field').hidden = !own.enabled;
     $('admin-totp-code').required = own.enabled;
     configureSecurityFields();
-    closePanel('accounts-dialog');
     openPanel('admin-totp-dialog');
     notify('');
   }
@@ -278,7 +277,7 @@ export function createSecurity({
       signedOut();
       notify('All your sessions have been signed out.');
     }));
-    $('admin-totp-dialog').addEventListener('close', () => {
+    $('admin-totp-dialog').addEventListener('dismiss', () => {
       $('admin-totp-form').reset();
       resetTOTPAccount = null;
     });

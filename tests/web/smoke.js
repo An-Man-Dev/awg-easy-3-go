@@ -51,21 +51,29 @@ addEventListener('DOMContentLoaded', async () => {
     check($('devices-title').textContent === 'My devices', 'Device view failed');
     check($('devices').children.length === 1 && !$('devices').textContent.includes('Other device'), 'Device owner filtering failed');
     $('add').click();
-    check(!$('device-dialog').hidden, 'Device editor did not open');
+    check($('device-dialog').open && !$('dashboard').hidden, 'Device editor did not open over dashboard');
     $('device-dialog').querySelector('.close-dialog').click();
-    for (const [button, panel] of [['security', 'security-dialog'], ['change-addresses', 'addresses-dialog'], ['key-policy', 'key-policy-dialog'], ['transfer', 'transfer-dialog']]) {
+    for (const [button, panel] of [['own-password', 'password-dialog'], ['security', 'security-dialog'], ['change-addresses', 'addresses-dialog'], ['key-policy', 'key-policy-dialog'], ['transfer', 'transfer-dialog']]) {
       $(button).click();
       await waitFor(() => !$(panel).hidden && !$('navigation').inert);
-      $(panel).querySelector('.close-dialog').click();
+      check($(button).getAttribute('aria-current') === 'page', 'Section not selected: ' + button);
     }
     $('settings').click();
     await waitFor(() => !$('settings-dialog').hidden && !$('navigation').inert);
     check($('settings-name').value === 'Fixture', 'Settings did not load');
-    $('settings-dialog').querySelector('.close-dialog').click();
-    check(!$('dashboard').hidden, 'Back navigation failed');
+    $('my-devices').click();
+    await waitFor(() => !$('dashboard').hidden && !$('navigation').inert);
     $('accounts').click();
     await waitFor(() => !$('accounts-dialog').hidden && !$('navigation').inert);
     check($('account-list').textContent.includes('admin'), 'Account list did not render');
+    const edit = [...$('account-list').querySelectorAll('button')].find(button => button.textContent === 'Edit');
+    for (const trigger of [$('account-add'), edit]) {
+      trigger.click();
+      await waitFor(() => $('account-edit-dialog').open && !$('navigation').inert);
+      check(!$('accounts-dialog').hidden, 'Account editor replaced the list');
+      $('account-edit-dialog').querySelector('.close-dialog').click();
+      check(!$('account-edit-dialog').open && !$('accounts-dialog').hidden, 'Account editor did not return to list');
+    }
     $('my-devices').click();
     await waitFor(() => !$('dashboard').hidden && !$('navigation').inert);
     await waitFor(() => !$('network-warning').hidden);
@@ -78,7 +86,8 @@ addEventListener('DOMContentLoaded', async () => {
     $('network-reapply-confirm').dispatchEvent(new Event('change'));
     await waitFor(() => !$('network-reapply').disabled);
     $('network-reapply').click();
-    await waitFor(() => !$('action-confirmation').hidden);
+    await waitFor(() => $('action-confirmation').open);
+    check(!$('settings-dialog').hidden, 'Settings disappeared during confirmation');
     $('action-proof').value = 'synthetic-password';
     $('action-confirm-form').dispatchEvent(new Event('submit', { cancelable: true }));
     await waitFor(() => mutations.length === 1 && !$('navigation').inert);
