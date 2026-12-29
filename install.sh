@@ -146,7 +146,19 @@ if [[ ! -v AWG_EXTERNAL_PANEL_BIND ]]; then
   answer=n
   if [[ -t 0 ]]; then read -r -p 'Enable external panel bind for your reverse proxy? [y/N]: ' answer; fi
   case "$answer" in
-    y|Y|yes|YES) AWG_EXTERNAL_PANEL_BIND="0.0.0.0:$AWG_PANEL_PORT"; prompt AWG_EXTERNAL_PANEL_PUBLISH 'Host bind address and port' "127.0.0.1:$AWG_PANEL_PORT"; prompt AWG_PUBLIC_ORIGIN 'Public HTTPS origin (optional)' '' ;;
+    y|Y|yes|YES)
+      AWG_EXTERNAL_PANEL_BIND="0.0.0.0:$AWG_PANEL_PORT"
+      prompt AWG_EXTERNAL_PANEL_PUBLISH 'Host bind address and port' "127.0.0.1:$AWG_PANEL_PORT"
+      if [[ ! -v AWG_PUBLIC_ORIGIN ]]; then
+        prompt AWG_PUBLIC_ORIGIN 'Public panel address (optional, e.g. panel.example.com, HTTPS assumed)' ''
+        if [[ -n "$AWG_PUBLIC_ORIGIN" ]]; then
+          if [[ "$AWG_PUBLIC_ORIGIN" != *://* ]]; then
+            AWG_PUBLIC_ORIGIN="https://$AWG_PUBLIC_ORIGIN"
+          fi
+          AWG_PUBLIC_ORIGIN="${AWG_PUBLIC_ORIGIN%/}"
+        fi
+      fi
+      ;;
     n|N|no|NO|'') AWG_EXTERNAL_PANEL_BIND='' ;;
     *) die 'Answer must be y or n.' ;;
   esac

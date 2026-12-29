@@ -127,7 +127,7 @@ panel.example.com {
 
 DNS, certificates, and Caddy configuration and reloads remain the operator’s responsibility. The example above assumes Caddy runs on the host. If it runs in another container, `127.0.0.1` refers to that container, so configure its network and upstream address accordingly.
 
-The external panel address must be an HTTPS origin: a scheme, hostname, and optional port, without a path or trailing `/`.
+At the interactive prompt, you can enter `panel.example.com` or `panel.example.com:8443`. The installer adds `https://` if needed and removes a trailing `/`. In configuration files and environment variables, include `https://` and omit the path and trailing `/`.
 
 ## First sign-in
 
