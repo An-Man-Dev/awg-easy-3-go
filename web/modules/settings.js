@@ -58,6 +58,15 @@ export function createSettings({
 
   function init() {
     $('settings').addEventListener('click', () => busy($('settings'), openSettings));
+    $('network-settings').addEventListener('click', () => busy($('network-settings'), async () => {
+      if ($('settings-dialog').hidden) await openSettings();
+      if ($('settings-dialog').hidden) return;
+      const summary = $('network-reapply-options').querySelector('summary');
+      summary.focus();
+      summary.scrollIntoView({
+        block: 'center'
+      });
+    }));
     $('settings-reload').addEventListener('click', () => busy($('settings-reload'), openSettings));
     $('settings-form').addEventListener('submit', event => {
       event.preventDefault();

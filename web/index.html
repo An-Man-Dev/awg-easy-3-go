@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark light">
   <title>AWG Panel</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=client-security-20261128">
+  <link rel="stylesheet" href="/styles.css?v=layout-20261229">
   <script src="/wasm_exec.js" defer></script>
   <script type="module" src="/app.js?v=modules-20261208"></script>
 </head>
@@ -24,14 +24,9 @@
   </nav>
   <main id="workspace">
     <div id="notice" role="status" aria-live="polite" hidden></div>
-    <div id="network-status" class="account-row" hidden>
-      <div class="actions"><span id="network-status-text" role="status" aria-live="polite"></span>
-        <details id="network-reapply-options"><summary>Reapply</summary>
-          <label class="confirmation"><input id="network-reapply-confirm" type="checkbox"> Allow a brief interruption of VPN connections</label>
-          <button id="network-reapply" class="quiet" disabled>Reapply saved configuration</button>
-        </details>
-      </div>
-      <p id="network-status-detail" class="small muted"></p>
+    <div id="network-warning" class="notice error" role="alert" hidden>
+      <span id="network-warning-text"></span>
+      <button type="button" id="network-settings">View VPN service</button>
     </div>
     <section id="login-view" class="login-card">
       <h1>Sign in</h1>
@@ -77,7 +72,22 @@
       </fieldset>
       <div class="actions settings-actions"><button type="button" id="settings-reload" class="quiet">Reload saved values</button><button type="submit" class="primary">Save settings</button></div>
     </form>
-
+    <section id="network-status" aria-labelledby="vpn-service-title" hidden>
+      <h3 id="vpn-service-title">VPN service</h3>
+      <details id="network-reapply-options">
+        <summary>
+          <span class="network-info">
+            <span id="network-status-text" role="status" aria-live="polite"></span>
+            <span id="network-status-detail" class="small muted"></span>
+          </span>
+          <span class="network-toggle">Reapply</span>
+        </summary>
+        <div class="network-controls">
+          <label class="confirmation"><input id="network-reapply-confirm" type="checkbox"> Allow a brief interruption of VPN connections</label>
+          <button id="network-reapply" class="quiet" disabled>Reapply saved configuration</button>
+        </div>
+      </details>
+    </section>
   </section>
 
   <section id="transfer-dialog" aria-labelledby="transfer-title" class="panel" hidden>

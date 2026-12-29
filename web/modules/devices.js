@@ -81,7 +81,7 @@ export function createDevices({
       if (p.address6) card.append(textElement('p', p.address6, 'mono muted small'));
       const actions = textElement('div', '', 'card-actions');
       if (p.storedPrivateKey) actions.append(button('Connect', () => share(p), 'primary'));
-      else card.append(textElement('p', 'Private key not stored. Reissue to get a new profile.', 'small muted'));
+      else card.append(textElement('p', 'Private key not stored. Reissue to get a new profile.', 'device-key-note small muted'));
       actions.append(button('Reissue', () => reissue(p), 'quiet danger-text'), button('Edit', () => edit(p)), button(p.enabled ? 'Disable' : 'Enable', async () => {
         await api(`/peers/${p.id}`, 'PATCH', {
           enabled: !p.enabled

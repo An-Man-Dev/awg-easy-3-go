@@ -84,7 +84,7 @@ button:hover,
 
 button:disabled {
   opacity: .5;
-  cursor: wait
+  cursor: not-allowed
 }
 
 .primary {
@@ -154,7 +154,7 @@ h3 {
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 16px
 }
 
 .topbar {
@@ -168,7 +168,8 @@ h3 {
 }
 
 .topbar>.actions {
-  margin-left: auto
+  margin: 0 0 0 auto;
+  justify-content: flex-end
 }
 
 .brand {
@@ -229,6 +230,80 @@ nav button[aria-current] {
   padding: 20px 24px;
   min-width: 0;
   flex: 1
+}
+
+#network-warning {
+  background: var(--card);
+  border-color: var(--danger);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px
+}
+
+#network-status {
+  max-width: 780px;
+  margin-top: 24px
+}
+
+#network-reapply-options {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin-bottom: 16px
+}
+
+summary {
+  cursor: pointer
+}
+
+#network-status summary,
+.network-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px
+}
+
+#network-status summary::-webkit-details-marker {
+  display: none
+}
+
+.network-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px
+}
+
+#network-status-text {
+  font-weight: 600
+}
+
+.network-toggle {
+  color: var(--accent);
+  white-space: nowrap;
+  font-weight: 600
+}
+
+.network-toggle::after {
+  content: '▾';
+  margin-left: 6px
+}
+
+details[open] .network-toggle::after {
+  content: '▴'
+}
+
+.network-controls {
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap
+}
+
+.network-controls .confirmation {
+  margin: 0
 }
 
 .panel {
@@ -330,6 +405,7 @@ input::placeholder {
 }
 
 fieldset {
+  min-width: 0;
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 16px;
@@ -468,6 +544,10 @@ legend {
   grid-column: 3
 }
 
+.device-key-note {
+  grid-column: 1/-1
+}
+
 .device-activity {
   grid-column: 4;
   grid-row: 1
@@ -552,10 +632,6 @@ legend {
   margin-left: auto
 }
 
-.account-row h3 {
-  min-width: 100px
-}
-
 #audit-list {
   display: grid;
   gap: 8px
@@ -590,12 +666,25 @@ legend {
 
 #transfer-dialog>.dialog-heading,
 #transfer-dialog>p,
+#transfer-selection-form,
 #transfer-confirm-form {
   grid-column: 1/-1
 }
 
 #transfer-dialog fieldset {
   margin-top: 0
+}
+
+#transfer-selection-form .account-row {
+  margin-top: 8px
+}
+
+#transfer-selection-form label {
+  max-width: 100%
+}
+
+#transfer-selection-form details {
+  margin-bottom: 12px
 }
 
 #transfer-summary {
@@ -672,12 +761,12 @@ hr {
 @media(max-width:640px) {
   .topbar {
     padding: 10px 12px;
-    gap: 10px;
-    flex-wrap: wrap
+    gap: 10px
   }
 
   .topbar>.actions {
-    gap: 6px
+    min-width: 0;
+    gap: 4px 6px
   }
 
   #signed-in-as {
@@ -714,6 +803,15 @@ hr {
 
   #workspace {
     padding: 14px 10px
+  }
+
+  #network-status summary,
+  .network-controls {
+    padding: 10px
+  }
+
+  .network-controls button {
+    width: 100%
   }
 
   .page-heading {
@@ -791,6 +889,13 @@ hr {
   }
 }
 
+@media(max-width:450px) {
+  #signed-in-as {
+    flex-basis: 100%;
+    text-align: right
+  }
+}
+
 #notice {
   position: sticky;
   top: 8px;
@@ -806,7 +911,7 @@ hr {
 
 .account-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(240px, auto);
+  grid-template-columns: minmax(0, 1fr) fit-content(50%);
   align-items: center;
   gap: 20px
 }
@@ -827,7 +932,7 @@ hr {
   margin-top: 4px
 }
 
-@media(max-width:640px) {
+@media(max-width:900px) {
   .account-card {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px

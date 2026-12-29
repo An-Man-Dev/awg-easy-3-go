@@ -28,7 +28,14 @@ export function createNetworkStatus({
       error: status.restarting ? 'Application failed — service is restarting' : 'Network check failed',
       unknown: 'Application status unavailable'
     };
-    $('network-status-text').textContent = labels[state] || labels.unknown;
+    const warning = $('network-warning');
+    warning.hidden = state !== 'error';
+    if (!warning.hidden && $('network-warning-text').textContent !== labels.error) {
+      $('network-warning-text').textContent = labels.error;
+    }
+    const statusText = $('network-status-text');
+    statusText.textContent = labels[state] || labels.unknown;
+    statusText.className = state === 'error' ? 'danger-text' : '';
     $('network-reapply').disabled = state === 'applying' || status.restarting || !$('network-reapply-confirm').checked;
     const details = [];
     if (status.lastApplied && !status.lastApplied.startsWith('0001')) details.push('Last applied: ' + new Date(status.lastApplied).toLocaleString());
@@ -68,6 +75,11 @@ export function createNetworkStatus({
   }
 
   function init() {
+    $('settings-dialog').addEventListener('close', () => {
+      $('network-reapply-options').open = false;
+      $('network-reapply-confirm').checked = false;
+      $('network-reapply').disabled = true;
+    });
     $('network-reapply-confirm').addEventListener('change', () => {
       void pollNetworkStatus();
     });

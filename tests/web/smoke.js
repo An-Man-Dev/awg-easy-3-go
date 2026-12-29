@@ -22,7 +22,7 @@ globalThis.fetch = async (url, options = {}) => {
   else if (path === '/key-policy') data = { revision: 1, retain: false, storedKeys: 0 };
   else if (path === '/addresses') data = { revision: 1, vpnHost: 'fixture.invalid', panelOrigin: '' };
   else if (path === '/transfer') data = { importAvailable: true, requirements: { protocol: 'amneziawg3', udpPort: 51820, panelPort: 8881, ipv6: false } };
-  else if (path === '/network-status') data = { state: 'applied', canRetry: true };
+  else if (path === '/network-status') data = { state: mutations.length ? 'applied' : 'error', canRetry: true };
   else if (path === '/settings') data = settings;
   else if (path === '/network-reapply') {
     if (!options.headers['X-Action-Password-Base64']) {
@@ -68,6 +68,12 @@ addEventListener('DOMContentLoaded', async () => {
     check($('account-list').textContent.includes('admin'), 'Account list did not render');
     $('my-devices').click();
     await waitFor(() => !$('dashboard').hidden && !$('navigation').inert);
+    await waitFor(() => !$('network-warning').hidden);
+    check(!$('network-status').getClientRects().length, 'VPN controls visible outside settings');
+    $('network-settings').click();
+    await waitFor(() => !$('settings-dialog').hidden && !$('navigation').inert);
+    check(document.activeElement === $('network-reapply-options').querySelector('summary'), 'VPN service not focused');
+    $('network-reapply-options').open = true;
     $('network-reapply-confirm').checked = true;
     $('network-reapply-confirm').dispatchEvent(new Event('change'));
     await waitFor(() => !$('network-reapply').disabled);
@@ -76,6 +82,7 @@ addEventListener('DOMContentLoaded', async () => {
     $('action-proof').value = 'synthetic-password';
     $('action-confirm-form').dispatchEvent(new Event('submit', { cancelable: true }));
     await waitFor(() => mutations.length === 1 && !$('navigation').inert);
+    await waitFor(() => $('network-warning').hidden && $('network-status-text').textContent === 'VPN configuration applied');
     check($('action-proof').value === '', 'Confirmation secret retained');
     $('logout').click();
     await waitFor(() => !$('login-view').hidden && $('navigation').hidden);

@@ -157,6 +157,7 @@ function signedOut() {
   confirmation.cancel();
   networkStatus.stop();
   $('network-status').hidden = true;
+  $('network-warning').hidden = true;
   $('network-reapply-confirm').checked = false;
   $('network-reapply-options').open = false;
   navigation.reset();
@@ -183,6 +184,7 @@ async function busy(button, action) {
   button.disabled = true;
   pendingActions++;
   $('navigation').inert = true;
+  $('network-settings').disabled = true;
   $('logout').disabled = true;
   for (const control of document.querySelectorAll('.close-dialog, #devices-back')) control.disabled = true;
   try {
@@ -193,6 +195,7 @@ async function busy(button, action) {
     button.disabled = false;
     pendingActions--;
     $('navigation').inert = pendingActions > 0;
+    $('network-settings').disabled = pendingActions > 0;
     $('logout').disabled = pendingActions > 0;
     for (const control of document.querySelectorAll('.close-dialog, #devices-back')) control.disabled = pendingActions > 0;
   }
