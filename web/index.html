@@ -6,16 +6,42 @@
   <meta name="color-scheme" content="dark light">
   <title>AWG Panel</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.css?v=layout-20261229">
+  <link rel="stylesheet" href="/styles.css?v=actions-20261229">
   <script src="/wasm_exec.js" defer></script>
-  <script type="module" src="/app.js?v=modules-20261208"></script>
+  <script type="module" src="/app.js?v=actions-20261229"></script>
 </head>
 <body>
   <header class="topbar">
+    <button id="menu-toggle" class="quiet" aria-label="Open menu" aria-controls="mobile-menu" aria-haspopup="dialog" aria-expanded="false" hidden>
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 4h16M2 10h16M2 16h16"/></svg>
+    </button>
     <a href="#devices" id="brand" class="brand"><span class="brand-mark" aria-hidden="true"></span><span>AWG Panel</span></a>
     <span id="server-name-display" class="muted"></span>
-    <div class="actions"><span id="signed-in-as" class="small muted" hidden></span><button id="theme" class="quiet">Theme</button><button id="logout" class="quiet" hidden>Sign out</button></div>
+    <div class="actions">
+      <span id="signed-in-as" class="small muted" hidden></span>
+      <button id="theme" class="quiet" aria-label="Switch theme">
+        <svg id="theme-moon" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+        </svg>
+        <svg id="theme-sun" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" hidden>
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
+        </svg>
+      </button>
+      <button id="logout" class="quiet" hidden>
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m5-13 5 5-5 5M8 12h12"/>
+        </svg>
+        Sign out
+      </button>
+    </div>
   </header>
+  <dialog id="mobile-menu" aria-label="Navigation">
+    <div class="menu-heading">
+      <span class="brand"><span class="brand-mark" aria-hidden="true"></span>AWG Panel</span>
+      <button id="menu-close" class="quiet" aria-label="Close menu" autofocus>×</button>
+    </div>
+  </dialog>
   <div class="app-layout">
   <nav id="navigation" aria-label="Main navigation" hidden>
     <button id="my-devices">My devices</button><button id="accounts" hidden>Accounts</button>
@@ -48,6 +74,14 @@
       <div class="stats"><div><span class="muted">Devices</span><strong id="device-count">—</strong></div><div><span class="muted">Enabled</span><strong id="enabled-count">—</strong></div><div><span class="muted">Network</span><strong id="network-mode">—</strong></div><div><span class="muted">VPN endpoint</span><strong id="endpoint" class="mono">—</strong></div></div>
       <div class="toolbar"><label class="search-label" for="search">Find a device<input type="search" id="search" placeholder="Search by name or address"></label><label>Access group<select id="filter"><option value="all">All devices</option><option value="home">Home</option><option value="guest">Guest</option></select></label><button id="refresh" class="quiet">Refresh</button></div>
 
+      <template id="device-icons">
+        <svg data-icon="qr" viewBox="0 0 24 24"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM14 14h3v3h-3zM21 14v3m-7 4h3m4 0h-1"/></svg>
+        <svg data-icon="edit" viewBox="0 0 24 24"><path d="m4 15 12-12a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3L9 20l-6 1zM14 5l5 5"/></svg>
+        <svg data-icon="power" viewBox="0 0 24 24"><path d="M12 3v9M6.5 5.8a9 9 0 1 0 11 0"/></svg>
+        <svg data-icon="more" viewBox="0 0 24 24"><path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="4"/></svg>
+        <svg data-icon="reissue" viewBox="0 0 24 24"><path d="M20 5v6h-6M20 10a8.5 8.5 0 1 0-.8 6"/></svg>
+        <svg data-icon="remove" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+      </template>
       <div id="devices" class="device-grid"></div>
       <p id="empty" class="empty" hidden>No devices match your search.</p>
 

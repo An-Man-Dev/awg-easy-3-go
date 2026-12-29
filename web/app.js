@@ -20,7 +20,8 @@ import {
   createAPI
 } from './modules/api.js';
 import {
-  createNavigation
+  createNavigation,
+  initMobileMenu
 } from './modules/navigation.js';
 import {
   createConfirmation
@@ -41,6 +42,7 @@ const getSession = () => ({
   account,
   generation: sessionGeneration
 });
+const menu = initMobileMenu();
 const navigation = createNavigation({
   getSession,
   getDeviceOwner: () => deviceSection.owner
@@ -160,8 +162,10 @@ function signedOut() {
   $('network-warning').hidden = true;
   $('network-reapply-confirm').checked = false;
   $('network-reapply-options').open = false;
+  menu.close();
   navigation.reset();
   $('navigation').hidden = true;
+  $('menu-toggle').hidden = true;
   transferSection.clear();
   securitySection.clear();
   securitySection.resetLogin();
@@ -184,6 +188,7 @@ async function busy(button, action) {
   button.disabled = true;
   pendingActions++;
   $('navigation').inert = true;
+  $('menu-toggle').disabled = true;
   $('network-settings').disabled = true;
   $('logout').disabled = true;
   for (const control of document.querySelectorAll('.close-dialog, #devices-back')) control.disabled = true;
@@ -195,6 +200,7 @@ async function busy(button, action) {
     button.disabled = false;
     pendingActions--;
     $('navigation').inert = pendingActions > 0;
+    $('menu-toggle').disabled = pendingActions > 0;
     $('network-settings').disabled = pendingActions > 0;
     $('logout').disabled = pendingActions > 0;
     for (const control of document.querySelectorAll('.close-dialog, #devices-back')) control.disabled = pendingActions > 0;
@@ -215,6 +221,7 @@ async function load() {
   const nextPeers = await api('/peers');
   $('login-view').hidden = true;
   $('navigation').hidden = false;
+  $('menu-toggle').hidden = false;
   $('server-navigation').hidden = session.role !== 'superadmin';
   $('audit').hidden = session.role !== 'superadmin';
   if (navigation.currentPanel === 'login-view') openPanel('dashboard');
@@ -253,10 +260,28 @@ try {
 } catch (_) {
   /* Storage may be disabled. */
 }
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+
+function isDarkTheme() {
+  const theme = document.documentElement.dataset.theme;
+  return theme ? theme === 'dark' : systemTheme.matches;
+}
+
+function updateThemeButton() {
+  const dark = isDarkTheme();
+  const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
+  $('theme').title = label;
+  $('theme').setAttribute('aria-label', label);
+  $('theme-moon').toggleAttribute('hidden', dark);
+  $('theme-sun').toggleAttribute('hidden', !dark);
+}
+
+updateThemeButton();
+systemTheme.addEventListener('change', updateThemeButton);
 $('theme').addEventListener('click', () => {
-  const current = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  const next = current === 'dark' ? 'light' : 'dark';
+  const next = isDarkTheme() ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
+  updateThemeButton();
   try {
     localStorage.setItem('awg-theme', next);
   } catch (_) {

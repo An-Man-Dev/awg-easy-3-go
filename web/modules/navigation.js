@@ -74,3 +74,50 @@ export function createNavigation({
     }
   };
 }
+
+export function initMobileMenu() {
+  const menu = document.getElementById('mobile-menu');
+  const toggle = document.getElementById('menu-toggle');
+  const nav = document.getElementById('navigation');
+  const identity = document.getElementById('signed-in-as');
+  const logout = document.getElementById('logout');
+  const theme = document.getElementById('theme');
+  const workspace = document.getElementById('workspace');
+  const mobile = window.matchMedia('(max-width: 900px)');
+
+  function close() {
+    if (menu.open) menu.close();
+  }
+
+  // Move the existing controls so role visibility and event handlers stay in sync.
+  function layout() {
+    close();
+    if (mobile.matches) {
+      menu.append(identity, nav, logout);
+    } else {
+      workspace.before(nav);
+      theme.before(identity);
+      theme.after(logout);
+    }
+  }
+
+  mobile.addEventListener('change', layout);
+  layout();
+  toggle.addEventListener('click', () => {
+    menu.showModal();
+    menu.scrollTop = 0;
+    toggle.setAttribute('aria-expanded', 'true');
+  });
+  menu.addEventListener('close', () => toggle.setAttribute('aria-expanded', 'false'));
+  menu.addEventListener('click', event => {
+    if (event.target === menu && event.clientX >= menu.getBoundingClientRect().right) close();
+  });
+  document.getElementById('menu-close').addEventListener('click', close);
+  nav.addEventListener('click', event => {
+    if (event.target.closest('button')) close();
+  }, true);
+  logout.addEventListener('click', close);
+  return {
+    close
+  };
+}

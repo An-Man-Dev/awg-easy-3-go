@@ -73,30 +73,87 @@ export function createDevices({
       card.dataset.id = p.id;
       const top = textElement('div', '', 'card-top');
       top.append(textElement('span', p.group === 'home' ? 'HOME' : 'GUEST', `badge ${p.group}`), textElement('span', p.accountBlocked ? 'Account blocked' : p.enabled ? 'Enabled' : 'Disabled', 'small muted'));
-      card.append(top, textElement('h2', p.name), textElement('p', p.address4, 'mono muted'));
-
+      const addresses = textElement('div', '', 'device-addresses mono muted');
+      addresses.append(textElement('p', p.address4));
+      if (p.address6) addresses.append(textElement('p', p.address6, 'small'));
       const activity = textElement('p', '', 'device-activity small');
       setActivity(activity, p);
-      card.append(activity);
-      if (p.address6) card.append(textElement('p', p.address6, 'mono muted small'));
-      const actions = textElement('div', '', 'card-actions');
-      if (p.storedPrivateKey) actions.append(button('Connect', () => share(p), 'primary'));
-      else card.append(textElement('p', 'Private key not stored. Reissue to get a new profile.', 'device-key-note small muted'));
-      actions.append(button('Reissue', () => reissue(p), 'quiet danger-text'), button('Edit', () => edit(p)), button(p.enabled ? 'Disable' : 'Enable', async () => {
-        await api(`/peers/${p.id}`, 'PATCH', {
-          enabled: !p.enabled
-        });
-        await load();
-        notify('Device updated.');
-      }), button('Remove', () => {
-        deleting = p.id;
-        $('delete-description').textContent = `Remove “${p.name}” from your network?`;
-        openPanel('delete-dialog');
-      }, 'quiet danger-text'));
-      card.append(actions);
+      card.append(top, textElement('h2', p.name), addresses, activity);
+      if (!p.storedPrivateKey) card.append(textElement('p', 'Private key not stored. Reissue to get a new profile.', 'device-key-note small muted'));
+      card.append(deviceActions(p));
       return card;
     }));
   }
+
+  function deviceIcon(name) {
+    const icon = $('device-icons').content.querySelector(`[data-icon="${name}"]`).cloneNode(true);
+    icon.setAttribute('aria-hidden', 'true');
+    return icon;
+  }
+
+  function deviceActions(peer) {
+    const actions = textElement('div', '', 'card-actions');
+    const more = textElement('details', '', 'device-more');
+    const toggle = document.createElement('summary');
+    toggle.title = 'More actions';
+    toggle.setAttribute('aria-label', `More actions for ${peer.name}`);
+    toggle.append(deviceIcon('more'));
+    const menu = textElement('div', '', 'device-menu');
+    more.append(toggle, menu);
+    more.addEventListener('toggle', () => {
+      if (!more.open) return;
+      const rect = toggle.getBoundingClientRect();
+      more.classList.toggle('above', innerHeight - rect.bottom < menu.offsetHeight + 8 && rect.top >= menu.offsetHeight + 8);
+    });
+
+    function action(icon, label, handler, style = 'quiet', iconOnly = false) {
+      const control = button(iconOnly ? '' : label, handler, style);
+      control.prepend(deviceIcon(icon));
+      control.title = label;
+      control.setAttribute('aria-label', `${label} — ${peer.name}`);
+      return control;
+    }
+
+    if (peer.storedPrivateKey) actions.append(action('qr', 'Connect', () => share(peer), 'primary'));
+    actions.append(action('edit', 'Edit', () => edit(peer), 'quiet', true));
+    actions.append(action('power', peer.enabled ? 'Disable' : 'Enable', async () => {
+      await api(`/peers/${peer.id}`, 'PATCH', {
+        enabled: !peer.enabled
+      });
+      await load();
+      notify('Device updated.');
+    }, peer.enabled ? 'quiet power-on' : 'quiet muted', true));
+    menu.append(action('reissue', 'Reissue profile', () => reissue(peer)));
+    menu.append(action('remove', 'Remove device', () => {
+      deleting = peer.id;
+      $('delete-description').textContent = `Remove “${peer.name}” from your network?`;
+      openPanel('delete-dialog');
+    }, 'quiet danger-text'));
+    actions.append(more);
+    return actions;
+  }
+
+  function initDeviceMenus() {
+    const openMenu = () => $('devices').querySelector('.device-more[open]');
+
+    function dismiss(event) {
+      const more = openMenu();
+      if (!more) return;
+      const selected = event.type === 'click' && event.target.closest('button');
+      if (selected || !more.contains(event.target)) more.open = false;
+    }
+
+    document.addEventListener('click', dismiss);
+    document.addEventListener('focusin', dismiss);
+    $('devices').addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      const more = openMenu();
+      if (!more) return;
+      more.open = false;
+      more.querySelector('summary').focus();
+    });
+  }
+
   // Background refresh changes status text without replacing focused device controls.
   function setActivity(element, peer) {
     const activity = peer.activity || {
@@ -334,6 +391,7 @@ export function createDevices({
   }
 
   function init() {
+    initDeviceMenus();
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && getSession().csrf) {
         unavailableActivity();
