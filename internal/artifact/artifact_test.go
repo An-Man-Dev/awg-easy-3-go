@@ -46,9 +46,10 @@ func TestOfficialLinkEnvelope(t *testing.T) {
 				t.Fatal("Qt uncompressed length differs")
 			}
 			var envelope struct {
-				Default    string `json:"defaultContainer"`
-				DNS2       string `json:"dns2"`
-				Containers []struct {
+				Description string `json:"description"`
+				Default     string `json:"defaultContainer"`
+				DNS2        string `json:"dns2"`
+				Containers  []struct {
 					Container string `json:"container"`
 					AWG       struct {
 						ThirdParty bool   `json:"isThirdPartyConfig"`
@@ -58,6 +59,9 @@ func TestOfficialLinkEnvelope(t *testing.T) {
 			}
 			if err = json.Unmarshal(raw, &envelope); err != nil {
 				t.Fatal(err)
+			}
+			if envelope.Description != c.Host {
+				t.Fatalf("default profile name = %q, want VPN host", envelope.Description)
 			}
 			if envelope.Default != "amnezia-awg" || len(envelope.Containers) != 1 || !envelope.Containers[0].AWG.ThirdParty {
 				t.Fatal("invalid official container envelope")
@@ -222,10 +226,27 @@ func TestGlobalClientSettingsMatchConfigAndLink(t *testing.T) {
 	if err = json.Unmarshal([]byte(envelope.Containers[0].AWG.Last), &inner); err != nil {
 		t.Fatal(err)
 	}
-	if inner["config"] != conf || inner["mtu"] != "1360" || inner["persistent_keep_alive"] != "0" || envelope.DNS1 != "9.9.9.9" || !strings.HasPrefix(envelope.Description, "My server · ") {
+	if inner["config"] != conf || inner["mtu"] != "1360" || inner["persistent_keep_alive"] != "0" || envelope.DNS1 != "9.9.9.9" || envelope.Description != "My server" {
 		t.Fatal("link fields differ from saved settings")
 	}
 	if len(inner["allowed_ips"].([]any)) != 2 || !strings.Contains(conf, "AllowedIPs = 10.8.0.0/24, fd42:8::/64") {
 		t.Fatal("custom routes lost")
+	}
+}
+
+func TestConfigFilename(t *testing.T) {
+	for _, tc := range []struct{ label, host, want string }{
+		{"Germany", "vpn.example.com", "Germany.conf"},
+		{"Мой сервер", "vpn.example.com", "Мой-сервер.conf"},
+		{"AWG Panel", "vpn.example.com", "vpn.example.com.conf"},
+		{"", "2001:db8::1", "2001-db8-1.conf"},
+		{"../../test/path", "example.com", "test-path.conf"},
+		{"NUL", "example.com", "awg-NUL.conf"},
+		{"...", "example.com", "awg.conf"},
+	} {
+		s := model.State{Settings: &model.Settings{ServerName: tc.label}}
+		if got := ConfigFilename(s, config.Config{Host: tc.host}); got != tc.want {
+			t.Errorf("filename for %q and %q = %q, want %q", tc.label, tc.host, got, tc.want)
+		}
 	}
 }

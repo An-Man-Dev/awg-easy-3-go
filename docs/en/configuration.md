@@ -74,7 +74,7 @@ Only the superadministrator can change global settings.
 
 | Settings field | Accepted values and effect |
 | --- | --- |
-| Server name | 1–64 bytes, no control characters or surrounding spaces; panel/export label |
+| Server name | 1–64 bytes, no control characters or surrounding spaces. Names the panel, the connection in new links and QR codes, and the `.conf` file. With the default name `AWG Panel`, exports use the VPN hostname or IP address. |
 | DNS | One or two distinct IP addresses; defaults to `1.1.1.1`, `9.9.9.9` (second address becomes `2606:4700:4700::1111` with IPv6) |
 | MTU | 1280–9000; default 1280 |
 | Keepalive | 0–65535 seconds; default 25, 0 disables periodic keepalive |

@@ -44,12 +44,16 @@ func Client(s model.State, p model.Peer, c config.Config, v6 bool) string {
 	settings := clientSettings(s, v6)
 	return fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s\nDNS = %s\nMTU = %d\n%s\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nAllowedIPs = %s\nPersistentKeepalive = %d\nEndpoint = %s\n", p.PrivateKey, p.Addresses(v6), strings.Join(settings.DNS, ", "), settings.MTU, Profile(s.Profile), s.PublicKey, p.PresharedKey, strings.Join(settings.AllowedIPs, ", "), settings.PersistentKeepalive, net.JoinHostPort(c.Host, strconv.Itoa(c.Port)))
 }
+func profileName(s model.State, c config.Config) string {
+	if s.Settings != nil && s.Settings.ServerName != "" && s.Settings.ServerName != model.DefaultServerName {
+		return s.Settings.ServerName
+	}
+	return c.Host
+}
+
 func Link(s model.State, p model.Peer, c config.Config, v6 bool) (string, error) {
 	settings := clientSettings(s, v6)
-	description := p.Name
-	if s.Settings != nil && s.Settings.ServerName != "AWG Panel" {
-		description = s.Settings.ServerName + " · " + p.Name
-	}
+	description := profileName(s, c)
 	dns2 := ""
 	if len(settings.DNS) > 1 {
 		dns2 = settings.DNS[1]

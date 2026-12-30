@@ -53,7 +53,7 @@ func TestDeviceReadsFollowCurrentOwnership(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result.ID != peer.ID || result.Name != peer.Name || result.KeyVersion != keyVersion(peer) || !result.StoredPrivateKey || !strings.Contains(result.Config, peer.PrivateKey) {
+		if result.Filename != "vpn.example.com.conf" || result.ID != peer.ID || result.Name != peer.Name || result.KeyVersion != keyVersion(peer) || !result.StoredPrivateKey || !strings.Contains(result.Config, peer.PrivateKey) {
 			t.Fatal("profile and device metadata disagree")
 		}
 	}

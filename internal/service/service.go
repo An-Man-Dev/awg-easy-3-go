@@ -204,9 +204,10 @@ func (s *Service) commitPeers(ctx context.Context, next model.State, audit store
 }
 
 type ExportSnapshot struct {
-	Config  string `json:"config"`
-	Link    string `json:"link"`
-	Version string `json:"version"`
+	Filename string `json:"filename"`
+	Config   string `json:"config"`
+	Link     string `json:"link"`
+	Version  string `json:"version"`
 }
 
 func (s *Service) settingsLocked() model.Settings {

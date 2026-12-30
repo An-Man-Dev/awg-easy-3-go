@@ -1,8 +1,8 @@
 package httpapi
 
 import (
-	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -83,7 +83,7 @@ func (a *API) peer(w http.ResponseWriter, r *http.Request, sess session) {
 	switch kind {
 	case "config":
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="awg-%s.conf"`, id))
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": snapshot.Filename}))
 		_, _ = io.WriteString(w, value)
 	case "link":
 		// A profile too large for QR must still offer the clipboard link.

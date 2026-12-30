@@ -5,6 +5,8 @@ import (
 	"net/netip"
 )
 
+const DefaultServerName = "AWG Panel"
+
 type ClientSettings struct {
 	DNS                 []string `json:"dns"`
 	MTU                 int      `json:"mtu"`
@@ -24,7 +26,7 @@ func DefaultSettings(ipv6 bool) Settings {
 		c.DNS[1] = "2606:4700:4700::1111"
 		c.AllowedIPs = append(c.AllowedIPs, "::/0")
 	}
-	return Settings{Revision: 1, ServerName: "AWG Panel", Client: c}
+	return Settings{Revision: 1, ServerName: DefaultServerName, Client: c}
 }
 func (c ClientSettings) Clone() ClientSettings {
 	c.DNS = append([]string{}, c.DNS...)

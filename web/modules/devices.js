@@ -255,6 +255,7 @@ export function createDevices({
     $('vpn-link').value = '';
     $('qr').removeAttribute('src');
     $('download').removeAttribute('href');
+    $('download').download = '';
   }
 
   function showQrPart(part) {
@@ -326,6 +327,7 @@ export function createDevices({
     $('copy-link').hidden = !result.link;
     $('download').textContent = result.link ? 'Download .conf' : 'Download template';
     $('download').href = '#';
+    $('download').download = result.filename || 'awg-device.conf';
     $('qr').hidden = true;
     $('qr-error').hidden = true;
     for (const encoded of result.qrFrames || []) {
@@ -479,7 +481,7 @@ export function createDevices({
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
-        anchor.download = 'awg-device.conf';
+        anchor.download = $('download').download;
         document.body.append(anchor);
         anchor.click();
         anchor.remove();

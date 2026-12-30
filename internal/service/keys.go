@@ -37,7 +37,12 @@ func (s *Service) snapshot(p model.Peer) (ExportSnapshot, error) {
 		return ExportSnapshot{}, err
 	}
 	hash := sha256.Sum256([]byte(link))
-	return ExportSnapshot{Config: artifact.Client(s.state, p, s.config, s.network.IPv6), Link: link, Version: hex.EncodeToString(hash[:])}, nil
+	return ExportSnapshot{
+		Filename: artifact.ConfigFilename(s.state, s.config),
+		Config:   artifact.Client(s.state, p, s.config, s.network.IPv6),
+		Link:     link,
+		Version:  hex.EncodeToString(hash[:]),
+	}, nil
 }
 func (s *Service) keyPolicy() KeyPolicyView {
 	v := KeyPolicyView{KeyPolicy: model.KeyPolicy{Revision: 1, Retain: true}}

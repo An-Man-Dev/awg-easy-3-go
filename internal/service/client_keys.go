@@ -83,7 +83,13 @@ func (s *Service) IssuePublic(ctx context.Context, actor, owner, name, group, pu
 	out.Profile = ClientProfile{State: (model.State{PublicKey: s.state.PublicKey, Profile: s.state.Profile, Settings: s.state.Settings}).Clone(), Peer: p, Config: config.Config{Host: s.config.Host, Port: s.config.Port}, IPv6: s.network.IPv6}
 	template := p
 	template.PrivateKey = "<YOUR_PRIVATE_KEY>"
-	out.Issuance = Issuance{ID: p.ID, Name: p.Name, KeyVersion: keyVersion(p), StoredPrivateKey: false, ExportSnapshot: ExportSnapshot{Config: artifact.Client(s.state, template, s.config, s.network.IPv6)}}
+	out.Issuance = Issuance{
+		ID: p.ID, Name: p.Name, KeyVersion: keyVersion(p), StoredPrivateKey: false,
+		ExportSnapshot: ExportSnapshot{
+			Filename: artifact.ConfigFilename(s.state, s.config),
+			Config:   artifact.Client(s.state, template, s.config, s.network.IPv6),
+		},
+	}
 	if err = s.commitPeers(ctx, next, store.AuditRecord{Actor: actor, Action: "device.create", Target: p.ID}); err != nil {
 		return PublicIssuance{}, err
 	}
