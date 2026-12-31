@@ -1,3 +1,10 @@
+import {
+  t,
+  roleName,
+  dateTime,
+  apiMessage,
+  importLine
+} from './i18n.js';
 export function createTransfer({
   api,
   getSession,
@@ -23,7 +30,7 @@ export function createTransfer({
 
   function updateImportMode() {
     $('transfer-import-description').textContent = $('transfer-import-mode').value === 'selected' ?
-      'Import only selected settings, accounts and devices. Unselected data stays unchanged. Inspect the archive, resolve conflicts, then review and confirm the plan. Use the external panel address.' :
+      t('selectHelp') :
       fullImportDescription;
   }
 
@@ -75,40 +82,77 @@ export function createTransfer({
     };
     const s = result.summary,
       current = result.current;
-    const lines = [`Current server: ${current.serverName} · Accounts: ${current.accounts} · Devices: ${current.devices} · Saved client keys: ${current.storedKeys}`,
-      `Current addresses: VPN ${current.vpnHost} · Panel ${current.panelOrigin || "VPN access only"}`,
-      selection ? "Selective import: unselected data and local activity history are preserved. Only explicitly selected credentials are imported. Compatible saved keys are kept when the archive has none; discarding incompatible keys requires explicit permission." : "Full replacement: settings, account quotas, server keys, passwords and TOTP come from the archive. Regenerate recovery codes after migration. Existing saved client keys are removed even if the archive excludes them.",
-      "VPN connections may be interrupted. Existing profiles work only with compatible server/device keys, addresses and AWG parameters. All sessions are signed out.",
-      ...(result.plan?.changes || []), ...(result.plan?.warnings || []),
-      `Incoming server: ${s.serverName}`, `Created: ${new Date(s.createdAt).toLocaleString()}`, `VPN: ${s.vpnHost}`,
-      `Panel: ${s.panelOrigin || 'VPN access only'}`, `Superadministrator: ${s.superadminLogin}`,
-      `Accounts: ${s.accounts} · Devices: ${s.devices} · TOTP accounts: ${s.totpAccounts}`,
-      selection ? `Saved client keys after import: ${s.storedKeys}. Import incoming keys: ${selection.clientKeys ? 'yes, when available' : 'no'}.` : `Saved client private keys: ${s.storedKeys} (${s.clientKeysIncluded ? 'included when available' : 'excluded'})`,
-      `Storage for new client keys: ${s.retainKeys ? 'enabled' : 'disabled'}`
+    const lines = [t('currentServer', {
+        name: current.serverName,
+        accounts: current.accounts,
+        devices: current.devices,
+        keys: current.storedKeys
+      }),
+      t('currentEndpoints', {
+        vpn: current.vpnHost,
+        panel: current.panelOrigin || t('vpnOnly')
+      }),
+      selection ? t('selectionPlan') : t('replacePlan'),
+      t('planWarning'),
+      ...(result.plan?.changes || []).map(line => importLine(line)), ...(result.plan?.warnings || []).map(line => importLine(line)),
+      t('incomingServer', {
+        name: s.serverName
+      }), t('createdAt', {
+        date: dateTime(s.createdAt)
+      }), `VPN: ${s.vpnHost}`,
+      t('panel', {
+        address: s.panelOrigin || t('vpnOnly')
+      }), t('superadmin') + ': ' + s.superadminLogin,
+      t('importStats', {
+        accounts: s.accounts,
+        devices: s.devices,
+        totp: s.totpAccounts
+      }),
+      selection ? t('afterKeys', {
+        count: s.storedKeys,
+        mode: selection.clientKeys ? t('ifAvailable') : t('no')
+      }) : t('incomingKeys', {
+        count: s.storedKeys,
+        mode: s.clientKeysIncluded ? t('included') : t('excluded')
+      }),
+      t('retain', {
+        mode: s.retainKeys ? t('enabled') : t('disabled')
+      })
     ];
     $('transfer-summary').replaceChildren(...lines.map(line => textElement('p', line)));
     for (const [title, inventory] of [
-        [selection ? 'Current objects' : 'Current objects — replaced or removed', result.currentInventory],
-        ['Result after import', result.resultInventory || result.incomingInventory]
+        [selection ? t('currentObjects') : t('replacedObjects'), result.currentInventory],
+        [t('resultObjects'), result.resultInventory || result.incomingInventory]
       ]) {
       const details = document.createElement('details');
       details.append(textElement('summary', title));
-      for (const a of inventory.accounts) details.append(textElement('p', `${a.login} · ${a.role} · ${a.enabled === "true" ? "Enabled" : "Blocked"} · Device limit: ${a.role === "superadmin" ? "Unlimited" : a.deviceLimit} · Manager: ${inventory.accounts.find(m=>m.id===a.managerId)?.login || "—"} · ${a.id}`, 'small'));
+      for (const a of inventory.accounts) details.append(textElement('p', t('inventoryAccount', {
+        login: a.login,
+        role: roleName(a.role),
+        state: a.enabled === 'true' ? t('active') : t('blocked'),
+        limit: a.role === 'superadmin' ? t('unlimited') : a.deviceLimit,
+        manager: inventory.accounts.find(m => m.id === a.managerId)?.login || '—',
+        id: a.id
+      }), 'small'));
       for (const a of inventory.accounts) {
         const count = inventory.devices.filter(d => d.ownerId === a.id).length;
-        if (a.role !== 'superadmin' && count > Number(a.deviceLimit)) details.append(textElement('p', `${a.login}: ${count} devices exceed the limit of ${a.deviceLimit}. Existing devices stay; adding more is blocked.`, 'small'));
+        if (a.role !== 'superadmin' && count > Number(a.deviceLimit)) details.append(textElement('p', t('quotaExceeded', {
+          login: a.login,
+          count,
+          limit: a.deviceLimit
+        }), 'small'));
       }
       for (const d of inventory.devices) {
         const owner = inventory.accounts.find(a => a.id === d.ownerId);
-        details.append(textElement('p', `${d.name} · ${owner?.login || d.ownerId} · ${d.group} · ${d.enabled === "true" ? "Enabled" : "Disabled"} · 10.8.0.${d.slot} · ${d.id}`, 'small'));
+        details.append(textElement('p', `${d.name} · ${owner?.login || d.ownerId} · ${d.group==='home'?t('homeBadge'):t('guestBadge')} · ${d.enabled === "true" ? t('enabled') : t('disabled')} · 10.8.0.${d.slot} · ${d.id}`, 'small'));
       }
       $('transfer-summary').append(details);
     }
     $('transfer-confirm-form').hidden = false;
-    $('transfer-confirm-label').textContent = selection ? 'Apply only the selected changes shown above and sign out all sessions.' : 'Replace this installation with the configuration above and sign out all sessions.';
+    $('transfer-confirm-label').textContent = selection ? t('confirmSelected') : t('confirmReplace');
     transferTimer = setTimeout(() => {
       clearTransferSecrets();
-      notify('Import preview expired. Select the file and preview again.');
+      notify(t('previewExpired'));
     }, result.expiresIn * 1000);
     $('transfer-summary').scrollIntoView({
       block: 'nearest'
@@ -146,16 +190,16 @@ export function createTransfer({
     notify('');
     // Inspection data stays in memory only until expiry or leaving this section.
     const settings = [
-      ['serverName', 'Server name'],
+      ['serverName', t('serverName')],
       ['dns', 'DNS'],
       ['mtu', 'MTU'],
       ['keepalive', 'Keepalive'],
-      ['routes', 'Client routes'],
-      ['vpnHost', 'VPN domain/IP'],
-      ['panelOrigin', 'Panel address'],
-      ['keyPolicy', 'Key storage policy'],
-      ['serverKeys', 'Server keys (all devices)'],
-      ['awgProfile', 'AWG profile (all devices)']
+      ['routes', t('routes')],
+      ['vpnHost', t('vpnAddress')],
+      ['panelOrigin', t('panelAddress')],
+      ['keyPolicy', t('keyPolicy')],
+      ['serverKeys', t('serverKeys')],
+      ['awgProfile', t('awgProfile')]
     ];
     for (const [key, label] of settings) {
       const field = importCheck(label);
@@ -165,24 +209,28 @@ export function createTransfer({
     const existing = result.currentInventory;
     for (const a of result.incomingInventory.accounts) {
       const row = textElement('div', '', 'account-row');
-      row.append(textElement('strong', `${a.login} · ${a.role} · Device limit: ${a.role === "superadmin" ? "Unlimited" : a.deviceLimit}`));
-      const action = importSelect('Action', [
-        ['skip', 'Skip'],
-        ['add', 'Add'],
-        ['replace', 'Replace target'],
-        ['map', 'Map without changing target']
+      row.append(textElement('strong', t('importAccount', {
+        login: a.login,
+        role: roleName(a.role),
+        limit: a.role === 'superadmin' ? t('unlimited') : a.deviceLimit
+      })));
+      const action = importSelect(t('action'), [
+        ['skip', t('skip')],
+        ['add', t('add')],
+        ['replace', t('replace')],
+        ['map', t('map')]
       ]);
       const targets = existing.accounts.filter(x => x.role === a.role);
-      const target = importSelect('Target account', []);
+      const target = importSelect(t('targetAccount'), []);
       const matched = existing.accounts.find(x => x.id === a.id) || existing.accounts.find(x => x.login === a.login && x.role === a.role);
       if (matched) target.input.value = matched.id;
       const login = document.createElement('input');
       login.value = a.login;
       login.maxLength = 64;
-      const loginLabel = textElement('label', 'Imported login');
+      const loginLabel = textElement('label', t('importLogin'));
       loginLabel.append(login);
-      const password = importCheck('Import password'),
-        totp = importCheck('Import TOTP and recovery codes (absence disables TOTP)');
+      const password = importCheck(t('importPassword')),
+        totp = importCheck(t('importTotp'));
       const updateFields = () => {
         const mode = action.input.value;
         target.input.disabled = !['replace', 'map'].includes(mode);
@@ -213,19 +261,19 @@ export function createTransfer({
       const row = textElement('div', '', 'account-row');
       const owner = result.incomingInventory.accounts.find(a => a.id === d.ownerId);
       row.append(textElement('strong', `${d.name} · ${owner?.login || d.ownerId}`));
-      const action = importSelect('Action', [
-        ['skip', 'Skip'],
-        ['add', 'Add'],
-        ['replace', 'Replace target']
+      const action = importSelect(t('action'), [
+        ['skip', t('skip')],
+        ['add', t('add')],
+        ['replace', t('replace')]
       ]);
-      const target = importSelect('Target device', existing.devices.map(x => [x.id, x.name]));
+      const target = importSelect(t('targetDevice'), existing.devices.map(x => [x.id, x.name]));
       if (existing.devices.some(x => x.id === d.id)) target.input.value = d.id;
       const slot = document.createElement('input');
       slot.type = 'number';
       slot.min = '2';
       slot.max = '254';
       slot.value = d.slot;
-      const slotLabel = textElement('label', 'VPN address slot');
+      const slotLabel = textElement('label', t('addressSlot'));
       slotLabel.append(slot);
       row.append(action.wrapper, target.wrapper, slotLabel);
       $('transfer-selection-devices').append(row);
@@ -247,8 +295,15 @@ export function createTransfer({
       const info = await api('/transfer');
       if (!getSession().csrf || sequence !== transferSequence) return;
       const r = info.requirements;
-      $('transfer-requirements').textContent = `This server: ${r.protocol}, UDP ${r.udpPort}, panel ${r.panelPort}, ${r.ipv6 ? 'IPv4 + IPv6' : 'IPv4 only'}.`;
-      if (info.accountCapacityPercent >= 90) $('transfer-requirements').textContent += ` Account capacity is ${info.accountCapacityPercent}% used. The limit is 4,096 accounts.`;
+      $('transfer-requirements').textContent = t('requirements', {
+        protocol: r.protocol,
+        port: r.udpPort,
+        panel: r.panelPort,
+        mode: r.ipv6 ? 'IPv4 + IPv6' : t('ipv4Only')
+      });
+      if (info.accountCapacityPercent >= 90) $('transfer-requirements').textContent += ' ' + t('capacity', {
+        percent: info.accountCapacityPercent
+      });
       $('transfer-import-form').hidden = !info.importAvailable;
       $('transfer-unavailable').hidden = info.importAvailable;
       configureSecurityFields();
@@ -268,7 +323,7 @@ export function createTransfer({
       downloadTransfer(new Blob([key + '\n'], {
         type: 'text/plain'
       }), 'awg-archive-key.txt');
-      notify('Key generated. Store the downloaded key separately from the archive.');
+      notify(t('keyGenerated'));
     });
     $('transfer-export-form').addEventListener('submit', event => {
       event.preventDefault();
@@ -295,13 +350,13 @@ export function createTransfer({
         if (!response.ok) {
           const data = await response.json();
           if (response.status === 401) signedOut();
-          throw new Error(data.error || 'Export failed');
+          throw new Error(apiMessage(data, t('exportFailed')));
         }
         const blob = await response.blob();
         if (!getSession().csrf || sequence !== transferSequence) return;
         downloadTransfer(blob, 'awg-configuration.awgbackup');
         $('transfer-export-secret').value = '';
-        notify('Encrypted archive downloaded. Keep its password or key for import.');
+        notify(t('archiveDownloaded'));
       });
     });
     for (const id of ['transfer-file', 'transfer-import-secret', 'transfer-import-password', 'transfer-import-code', 'transfer-import-mode']) {
@@ -317,7 +372,7 @@ export function createTransfer({
         clearTransferPreview();
         const sequence = ++transferSequence,
           file = $('transfer-file').files[0];
-        if (!file || file.size > 64 * 1024 * 1024) throw new Error('Choose an encrypted archive no larger than 64 MiB.');
+        if (!file || file.size > 64 * 1024 * 1024) throw new Error(t('chooseArchive'));
         const archive = file;
         if (sequence !== transferSequence || !getSession().csrf) return;
         const selected = $('transfer-import-mode').value === 'selected';
@@ -338,7 +393,7 @@ export function createTransfer({
           };
           transferTimer = setTimeout(() => {
             clearTransferSecrets();
-            notify('Archive inspection expired. Inspect again.');
+            notify(t('inspectionExpired'));
           }, result.expiresIn * 1000);
         } else showTransferPlan(result, archive, null);
       });
@@ -353,7 +408,7 @@ export function createTransfer({
     $('transfer-selection-form').addEventListener('submit', event => {
       event.preventDefault();
       busy(event.submitter, async () => {
-        if (!transferInspection) throw new Error('Inspect the archive again.');
+        if (!transferInspection) throw new Error(t('inspectAgain'));
         const sequence = ++transferSequence,
           inspected = transferInspection;
         const selection = {
@@ -392,7 +447,7 @@ export function createTransfer({
     $('transfer-confirm-form').addEventListener('submit', event => {
       event.preventDefault();
       busy(event.submitter, async () => {
-        if (!transferPending || !$('transfer-confirm').checked) throw new Error('Preview the archive and confirm replacement first.');
+        if (!transferPending || !$('transfer-confirm').checked) throw new Error(t('previewFirst'));
         const pending = transferPending,
           secret = $('transfer-import-secret').value;
         clearTransferSecrets();
@@ -403,11 +458,16 @@ export function createTransfer({
             confirm: true
           });
           signedOut();
-          notify(`Import complete. Sign in as ${result.login} with the credentials shown in the import plan${result.panelOrigin ? ' at ' + result.panelOrigin : ''}. Update DNS and stop the old VPN server when ready.`);
+          notify(t('importDone', {
+            login: result.login,
+            where: result.panelOrigin ? ' ' + t('atAddress', {
+              address: result.panelOrigin
+            }) : ''
+          }));
         } catch (error) {
           if (error.status) throw error;
           signedOut();
-          throw new Error('Connection interrupted during import. Check the destination and try signing in with the source credentials before attempting another import.');
+          throw new Error(t('importInterrupted'));
         }
       });
     });

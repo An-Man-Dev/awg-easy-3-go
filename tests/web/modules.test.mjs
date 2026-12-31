@@ -1,3 +1,7 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import en from '../../web/locales/en.js';
+import ru from '../../web/locales/ru.js';
+import { apiMessage, importLine, resolveLanguage, translate } from '../../web/modules/i18n.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createAPI } from '../../web/modules/api.js';
@@ -196,4 +200,61 @@ test('archive upload frames UTF-8 metadata separately from binary file bytes', a
     return response(200, {});
   }});
   await api('/transfer/import', 'POST', {archive: new Blob([bytes]), secret: ' тестовый пароль ', ticket: 'preview'});
+});
+
+test('saved language takes precedence over browser language', () => {
+  assert.equal(resolveLanguage('en', 'ru-RU'), 'en');
+  assert.equal(resolveLanguage('ru', 'de-DE'), 'ru');
+  assert.equal(resolveLanguage('invalid', 'RU-ru'), 'ru');
+  assert.equal(resolveLanguage(null, 'de-DE'), 'en');
+  assert.equal(resolveLanguage(null, undefined), 'en');
+});
+
+test('both languages cover UI keys and preserve interpolation parameters', () => {
+  const keys = object => Object.keys(object).sort();
+  const tokens = text => (text.match(/\{\w+\}/g) || []).sort();
+  function compare(source, target) {
+    assert.deepEqual(keys(target), keys(source));
+    for (const [key, text] of Object.entries(source)) {
+      if (typeof text === 'string') {
+        assert.ok(target[key].trim(), key);
+        assert.deepEqual(tokens(target[key]), tokens(text), key);
+      } else if (text.other) {
+        for (const form of ['one', 'few', 'many', 'other']) {
+          assert.deepEqual(tokens(target[key][form]), tokens(text.other), key);
+        }
+      } else compare(text, target[key]);
+    }
+  }
+  compare(en, ru);
+  const root = new URL('../../web/', import.meta.url);
+  const read = path => readFileSync(new URL(path, root), 'utf8');
+  for (const [, key] of read('index.html').matchAll(/data-i18n(?:-[\w-]+)?="([^"]+)"/g)) {
+    assert.equal(typeof en[key], 'string', key);
+  }
+  const modules = readdirSync(new URL('modules/', root)).filter(name => name.endsWith('.js'));
+  for (const path of ['app.js', ...modules.map(name => 'modules/' + name)]) {
+    for (const [, key] of read(path).matchAll(/\bt\(['"]([^'"]+)['"]/g)) {
+      assert.ok(Object.hasOwn(en, key), path + ' ' + key);
+    }
+  }
+});
+
+test('plural forms and user-supplied values survive formatting', () => {
+  for (const [count, ending] of [[1, 'код'], [2, 'кода'], [5, 'кодов'], [11, 'кодов'], [21, 'код']]) {
+    assert.ok(translate('ru', 'remaining', { count }).endsWith(' ' + ending));
+  }
+  assert.equal(translate('en', 'remaining', { count: 1 }), 'Enabled · 1 unused recovery code');
+  const name = '$& <Home> {name}';
+  assert.equal(translate('ru', 'connectNamed', { name }), 'Подключить «' + name + '»');
+});
+
+test('API translation prefers codes and preserves unknown messages', () => {
+  assert.equal(apiMessage({ code: 'invalidCredentials', error: 'Changed' }, '', 'ru'), ru.errors.invalidCredentials);
+  assert.equal(apiMessage({ error: en.errors.routes }, '', 'ru'), ru.errors.routes);
+  assert.equal(apiMessage({ error: 'New error' }, '', 'ru'), 'New error');
+  assert.equal(importLine('add device: Home → 10.8.0.2 (owner user)', 'ru'),
+    'Добавить устройство «Home» → 10.8.0.2 (владелец user)');
+  assert.equal(importLine('Import setting: Server name: Home → Guest', 'ru'), 'Название сервера: Home → Guest');
+  assert.equal(importLine('Unknown warning', 'ru'), 'Unknown warning');
 });

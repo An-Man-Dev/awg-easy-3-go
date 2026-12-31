@@ -1,4 +1,9 @@
 import {
+  initLanguage,
+  t,
+  roleName
+} from './modules/i18n.js';
+import {
   createDevices
 } from './modules/devices.js';
 import {
@@ -42,6 +47,7 @@ const getSession = () => ({
   account,
   generation: sessionGeneration
 });
+initLanguage();
 const menu = initMobileMenu();
 const navigation = createNavigation({
   getSession,
@@ -194,6 +200,7 @@ async function busy(button, action) {
   $('navigation').inert = true;
   $('menu-toggle').disabled = true;
   $('network-settings').disabled = true;
+  $('language').disabled = true;
   $('logout').disabled = true;
   for (const control of document.querySelectorAll('.close-dialog, #devices-back')) control.disabled = true;
   try {
@@ -206,6 +213,7 @@ async function busy(button, action) {
     $('navigation').inert = pendingActions > 0;
     $('menu-toggle').disabled = pendingActions > 0;
     $('network-settings').disabled = pendingActions > 0;
+    $('language').disabled = pendingActions > 0;
     $('logout').disabled = pendingActions > 0;
     for (const control of document.querySelectorAll('.close-dialog, #devices-back')) control.disabled = pendingActions > 0;
   }
@@ -221,7 +229,7 @@ async function load() {
   $('accounts').hidden = session.role === 'user';
   $('own-password').hidden = false;
   $('signed-in-as').hidden = false;
-  $('signed-in-as').textContent = `${session.login} · ${session.role}`;
+  $('signed-in-as').textContent = `${session.login} · ${roleName(session.role)}`;
   const nextPeers = await api('/peers');
   $('login-view').hidden = true;
   $('navigation').hidden = false;
@@ -285,7 +293,7 @@ function isDarkTheme() {
 
 function updateThemeButton() {
   const dark = isDarkTheme();
-  const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
+  const label = dark ? t('lightTheme') : t('darkTheme');
   $('theme').title = label;
   $('theme').setAttribute('aria-label', label);
   $('theme-moon').toggleAttribute('hidden', dark);
@@ -327,7 +335,7 @@ networkStatus.init();
 function start() {
   load().catch(error => {
     signedOut();
-    if (error.message !== 'Authentication required') notify(error.message, true);
+    if (error.status !== 401) notify(error.message, true);
   });
 }
 window.addEventListener('pageshow', event => {

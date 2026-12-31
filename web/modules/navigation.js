@@ -106,7 +106,7 @@ export function initMobileMenu() {
       menu.append(identity, nav, logout);
     } else {
       workspace.before(nav);
-      theme.before(identity);
+      document.getElementById('language').before(identity);
       theme.after(logout);
     }
   }

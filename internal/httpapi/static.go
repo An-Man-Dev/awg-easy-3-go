@@ -39,8 +39,11 @@ func (a *API) static(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	files := map[string]string{"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/styles.css": "styles.css", "/logo.svg": "logo.svg", "/favicon.svg": "favicon.svg"}
-	for _, module := range []string{"api", "navigation", "confirmation", "network-status", "local-profile", "settings", "accounts", "transfer", "security", "devices", "key-policy"} {
+	for _, module := range []string{"api", "i18n", "navigation", "confirmation", "network-status", "local-profile", "settings", "accounts", "transfer", "security", "devices", "key-policy"} {
 		files["/modules/"+module+".js"] = "modules/" + module + ".js"
+	}
+	for _, lang := range []string{"en", "ru"} {
+		files["/locales/"+lang+".js"] = "locales/" + lang + ".js"
 	}
 	name, ok := files[r.URL.Path]
 	if !ok {

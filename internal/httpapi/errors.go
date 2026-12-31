@@ -17,17 +17,18 @@ func operationProblem(w http.ResponseWriter, err error, inputStatus int) {
 	for _, known := range []struct {
 		err    error
 		status int
+		code   string
 	}{
-		{service.ErrAccess, http.StatusNotFound},
-		{service.ErrKeyConflict, http.StatusConflict},
-		{store.ErrSettingsConflict, http.StatusConflict},
-		{store.ErrDeviceQuota, http.StatusBadRequest},
-		{store.ErrArchiveCapacity, http.StatusBadRequest},
-		{store.ErrLoginInUse, http.StatusBadRequest},
-		{store.ErrAccountInUse, http.StatusBadRequest},
+		{service.ErrAccess, http.StatusNotFound, "accessDenied"},
+		{service.ErrKeyConflict, http.StatusConflict, "keyConflict"},
+		{store.ErrSettingsConflict, http.StatusConflict, "settingsConflict"},
+		{store.ErrDeviceQuota, http.StatusBadRequest, "deviceQuota"},
+		{store.ErrArchiveCapacity, http.StatusBadRequest, "capacityReached"},
+		{store.ErrLoginInUse, http.StatusBadRequest, "loginTaken"},
+		{store.ErrAccountInUse, http.StatusBadRequest, "accountInUse"},
 	} {
 		if errors.Is(err, known.err) {
-			problem(w, known.status, known.err.Error())
+			codedProblem(w, known.status, known.code, known.err.Error())
 			return
 		}
 	}
@@ -65,7 +66,7 @@ func operationProblem(w http.ResponseWriter, err error, inputStatus int) {
 // lookups hide inaccessible objects with 404. Preserve that API distinction.
 func issuanceProblem(w http.ResponseWriter, err error) {
 	if errors.Is(err, service.ErrAccess) {
-		problem(w, http.StatusBadRequest, service.ErrAccess.Error())
+		codedProblem(w, http.StatusBadRequest, "accessDenied", service.ErrAccess.Error())
 		return
 	}
 	operationProblem(w, err, http.StatusBadRequest)

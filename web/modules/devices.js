@@ -1,4 +1,9 @@
 import {
+  t,
+  dateTime,
+  apiMessage
+} from './i18n.js';
+import {
   localProfileReady
 } from './local-profile.js';
 export function createDevices({
@@ -58,11 +63,13 @@ export function createDevices({
   function render() {
     invalidateShare();
     const owned = peers.filter(p => p.ownerId === (deviceOwner || getSession().account?.accountId));
-    $('devices-title').textContent = !deviceOwner || deviceOwner === getSession().account?.accountId ? 'My devices' : `${getAccounts().find(a => a.id === deviceOwner)?.login || 'Account'} · Devices`;
+    $('devices-title').textContent = !deviceOwner || deviceOwner === getSession().account?.accountId ? t('myDevices') : t('ownerDevices', {
+      name: getAccounts().find(a => a.id === deviceOwner)?.login || t('account')
+    });
     $('devices-back').hidden = !deviceOwner || deviceOwner === getSession().account?.accountId;
     const owner = getAccounts().find(a => a.id === (deviceOwner || getSession().account?.accountId));
     $('device-count').textContent = `${owned.length} / ${owner?.role === 'superadmin' ? '∞' : owner?.deviceLimit ?? '—'}`;
-    $('device-count').title = 'Own devices / device limit, including disabled devices';
+    $('device-count').title = t('quotaTooltip');
     $('enabled-count').textContent = owned.filter(p => p.enabled && !p.accountBlocked).length;
     const query = $('search').value.toLowerCase(),
       group = $('filter').value;
@@ -72,14 +79,14 @@ export function createDevices({
       const card = textElement('article', '', `device-card${p.enabled ? '' : ' paused'}`);
       card.dataset.id = p.id;
       const top = textElement('div', '', 'card-top');
-      top.append(textElement('span', p.group === 'home' ? 'HOME' : 'GUEST', `badge ${p.group}`), textElement('span', p.accountBlocked ? 'Account blocked' : p.enabled ? 'Enabled' : 'Disabled', 'small muted'));
+      top.append(textElement('span', p.group === 'home' ? t('homeBadge') : t('guestBadge'), `badge ${p.group}`), textElement('span', p.accountBlocked ? t('accountBlocked') : p.enabled ? t('enabled') : t('disabled'), 'small muted'));
       const addresses = textElement('div', '', 'device-addresses mono muted');
       addresses.append(textElement('p', p.address4));
       if (p.address6) addresses.append(textElement('p', p.address6, 'small'));
       const activity = textElement('p', '', 'device-activity small');
       setActivity(activity, p);
       card.append(top, textElement('h2', p.name), addresses, activity);
-      if (!p.storedPrivateKey) card.append(textElement('p', 'Private key not stored. Reissue to get a new profile.', 'device-key-note small muted'));
+      if (!p.storedPrivateKey) card.append(textElement('p', t('keyMissing'), 'device-key-note small muted'));
       card.append(deviceActions(p));
       return card;
     }));
@@ -95,8 +102,10 @@ export function createDevices({
     const actions = textElement('div', '', 'card-actions');
     const more = textElement('details', '', 'device-more');
     const toggle = document.createElement('summary');
-    toggle.title = 'More actions';
-    toggle.setAttribute('aria-label', `More actions for ${peer.name}`);
+    toggle.title = t('more');
+    toggle.setAttribute('aria-label', t('moreFor', {
+      name: peer.name
+    }));
     toggle.append(deviceIcon('more'));
     const menu = textElement('div', '', 'device-menu');
     more.append(toggle, menu);
@@ -114,19 +123,21 @@ export function createDevices({
       return control;
     }
 
-    if (peer.storedPrivateKey) actions.append(action('qr', 'Connect', () => share(peer), 'primary'));
-    actions.append(action('edit', 'Edit', () => edit(peer), 'quiet', true));
-    actions.append(action('power', peer.enabled ? 'Disable' : 'Enable', async () => {
+    if (peer.storedPrivateKey) actions.append(action('qr', t('connect'), () => share(peer), 'primary'));
+    actions.append(action('edit', t('edit'), () => edit(peer), 'quiet', true));
+    actions.append(action('power', peer.enabled ? t('disable') : t('enable'), async () => {
       await api(`/peers/${peer.id}`, 'PATCH', {
         enabled: !peer.enabled
       });
       await load();
-      notify('Device updated.');
+      notify(t('deviceUpdated'));
     }, peer.enabled ? 'quiet power-on' : 'quiet muted', true));
-    menu.append(action('reissue', 'Reissue profile', () => reissue(peer)));
-    menu.append(action('remove', 'Remove device', () => {
+    menu.append(action('reissue', t('reissue'), () => reissue(peer)));
+    menu.append(action('remove', t('removeDevice'), () => {
       deleting = peer.id;
-      $('delete-description').textContent = `Remove “${peer.name}” from your network?`;
+      $('delete-description').textContent = t('removeNamed', {
+        name: peer.name
+      });
       openPanel('delete-dialog');
     }, 'quiet danger-text'));
     actions.append(more);
@@ -159,16 +170,20 @@ export function createDevices({
     const activity = peer.activity || {
       status: 'unavailable'
     };
-    const last = activity.lastHandshake ? new Date(activity.lastHandshake).toLocaleString() : '';
+    const last = activity.lastHandshake ? dateTime(activity.lastHandshake) : '';
     const status = peer.accountBlocked ? 'blocked' : !peer.enabled ? 'disabled' : activity.status;
     element.className = `device-activity small ${status === 'online' ? 'online' : 'muted'}`;
-    element.textContent = status === 'online' ? 'Online' :
-      status === 'blocked' ? `Account blocked${last ? ` · Last online: ${last}` : ''}` :
-      status === 'disabled' ? `Disabled${last ? ` · Last online: ${last}` : ''}` :
-      status === 'never' ? 'Never connected' :
-      status === 'offline' && last ? `Last online: ${last}` :
-      `Status unavailable${last ? ` · Last online: ${last}` : ''}`;
-    element.title = 'Online means a handshake within the last 3 minutes, not guaranteed reachability. Dates use your local time zone.';
+    const seen = last ? t('lastOnline', {
+      date: last
+    }) : '';
+    if (status === 'online') element.textContent = t('online');
+    else if (status === 'never') element.textContent = t('never');
+    else if (status === 'offline' && seen) element.textContent = seen;
+    else {
+      const label = status === 'blocked' ? t('accountBlocked') : status === 'disabled' ? t('disabled') : t('unknownActivity');
+      element.textContent = [label, seen].filter(Boolean).join(' · ');
+    }
+    element.title = t('activityHelp');
   }
 
   function unavailableActivity() {
@@ -218,7 +233,7 @@ export function createDevices({
   }
 
   function edit(peer = null) {
-    $('device-owner').replaceChildren(...getAccounts().map(a => new Option(`${a.login}${a.active ? '' : ' (blocked)'}`, a.id)));
+    $('device-owner').replaceChildren(...getAccounts().map(a => new Option(`${a.login}${a.active ? '' : ' ' + t('blockedSuffix')}`, a.id)));
     $('device-owner').value = peer?.ownerId || deviceOwner || getSession().account.accountId;
     $('device-owner-field').hidden = true;
     $('device-owner').disabled = true;
@@ -228,7 +243,7 @@ export function createDevices({
     $('device-key-source').querySelector('[value=browser]').disabled = getSession().account.retainKeys;
     $('device-key-source').value = getSession().account.retainKeys ? 'server' : 'browser';
     updateKeySource();
-    $('device-title').textContent = peer ? 'Edit device' : 'Add device';
+    $('device-title').textContent = peer ? t('editDevice') : t('addDevice');
     $('device-name').value = peer?.name || '';
     $('device-group').value = peer?.group || 'home';
     openPanel('device-dialog');
@@ -262,20 +277,23 @@ export function createDevices({
     if (!qrFrames.length) return;
     qrPart = (part + qrFrames.length) % qrFrames.length;
     $('qr').src = qrFrames[qrPart];
-    $('qr-count').textContent = `QR ${qrPart + 1} of ${qrFrames.length}`;
+    $('qr-count').textContent = t('qrIndex', {
+      index: qrPart + 1,
+      total: qrFrames.length
+    });
   }
 
   function pauseQr() {
     clearInterval(qrTimer);
     qrTimer = null;
-    $('qr-pause').textContent = 'Play';
+    $('qr-pause').textContent = t('play');
   }
 
   function playQr() {
     if (qrFrames.length < 2) return;
     clearInterval(qrTimer);
     qrTimer = setInterval(() => showQrPart(qrPart + 1), 1500);
-    $('qr-pause').textContent = 'Pause';
+    $('qr-pause').textContent = t('pause');
   }
   async function share(peer) {
     const result = await api(`/peers/${peer.id}/export`, 'POST', {});
@@ -286,8 +304,8 @@ export function createDevices({
     shareNoStoredKey = notStored;
     shareDeadline = Date.now() + 5 * 60 * 1000;
     $('share-storage').textContent = notStored ?
-      'Private key NOT stored. Save this profile now. Leaving this page, signing out or waiting 5 minutes discards it; recovering access then requires reissuing the profile.' :
-      'Private key stored. This page clears after 5 minutes; you can export again later.';
+      t('oneTime') :
+      t('stored');
     shareExpiryTimer = setTimeout(checkShareExpiry, 5 * 60 * 1000);
   }
 
@@ -296,7 +314,7 @@ export function createDevices({
       const noKey = shareNoStoredKey;
       closePanel('share-dialog');
       clearShare();
-      notify(noKey ? 'The one-time profile was cleared. If you did not save it, reissue the device.' : 'The connection page expired. Open Connect to export again.', true);
+      notify(noKey ? t('oneTimeExpired') : t('shareExpired'), true);
       return false;
     }
     return Boolean(sharePeerID);
@@ -308,7 +326,7 @@ export function createDevices({
     if (!p || p.keyVersion !== shareKeyVersion || (!shareNoStoredKey && !p.storedPrivateKey)) {
       closePanel('share-dialog');
       clearShare();
-      notify('This profile changed or its stored key was deleted. Reload the device before exporting again.', true);
+      notify(t('profileChanged'), true);
     }
   }
 
@@ -319,13 +337,15 @@ export function createDevices({
     issuedConfig = result.config;
     const routes = issuedConfig.match(/^AllowedIPs\s*=\s*(.+)$/m)?.[1].split(',').map(route => route.trim()) || [];
     $('profile-ipv6').hidden = routes.includes('::/0');
-    $('profile-ipv6').textContent = (routes.some(route => route.includes(':')) ? 'No IPv6 default route.' : 'IPv4-only profile.') + ' IPv6 traffic may use your regular connection. Check your client’s traffic blocking settings.';
-    $('share-title').textContent = `Connect ${result.name}`;
+    $('profile-ipv6').textContent = (routes.some(route => route.includes(':')) ? t('noIPv6Route') : t('ipv4Profile')) + ' ' + t('ipv6Warning');
+    $('share-title').textContent = t('connectNamed', {
+      name: result.name
+    });
     $('vpn-link').value = result.link || '';
     $('vpn-link').hidden = !result.link;
     document.querySelector('label[for="vpn-link"]').hidden = !result.link;
     $('copy-link').hidden = !result.link;
-    $('download').textContent = result.link ? 'Download .conf' : 'Download template';
+    $('download').textContent = result.link ? t('downloadConf') : t('downloadTemplate');
     $('download').href = '#';
     $('download').download = result.filename || 'awg-device.conf';
     $('qr').hidden = true;
@@ -341,12 +361,14 @@ export function createDevices({
       showQrPart(0);
       $('qr').hidden = false;
     } else $('qr-error').hidden = false;
-    $('qr-help').textContent = qrFrames.length > 1 ? `Keep the AmneziaVPN scanner open for all ${qrFrames.length} QR codes.` : 'Import the connection link, scan in AmneziaVPN, or download the config.';
+    $('qr-help').textContent = qrFrames.length > 1 ? t('multiQr', {
+      count: qrFrames.length
+    }) : t('scanOrDownload');
     startShareExpiry(!result.storedPrivateKey);
     if (!result.link) {
       $('qr-error').hidden = true;
-      $('qr-help').textContent = 'Download the template and replace <YOUR_PRIVATE_KEY> with your private key before importing it.';
-      $('share-storage').textContent = 'External public key: no private key was sent to the server.';
+      $('qr-help').textContent = t('templateHelp');
+      $('share-storage').textContent = t('externalKey');
     }
     openPanel('share-dialog');
     notify('');
@@ -370,7 +392,7 @@ export function createDevices({
     $('device-save-help').hidden = Boolean(editing) || mode === 'external' || getSession().account.retainKeys;
     $('device-public-field').hidden = mode !== 'external';
     $('device-public-key').required = mode === 'external' && !editing;
-    $('device-key-help').textContent = mode === 'browser' ? 'The private key, configuration and QR code are generated locally. Save the profile before leaving this page.' : mode === 'external' ? 'The server stores no client private key. The download is a template, not a ready-to-import profile.' : '';
+    $('device-key-help').textContent = mode === 'browser' ? t('localKeys') : mode === 'external' ? t('externalTemplate') : '';
   }
 
   function reset() {
@@ -417,13 +439,13 @@ export function createDevices({
           });
         } catch (error) {
           startActivityPolling();
-          if (!error.status || error.status >= 500) throw new Error('The reissue result is unknown. Refresh devices; if the new profile was not received, reissue again.');
+          if (!error.status || error.status >= 500) throw new Error(t('reissueUnknown'));
           throw error;
         }
         closePanel('reissue-dialog');
         showIssued(result);
         result = null;
-        await load().catch(() => notify('Profile issued. Save it now; the device list could not refresh.', true));
+        await load().catch(() => notify(t('saveNow'), true));
       });
     });
     $('qr').addEventListener('error', () => {
@@ -473,7 +495,7 @@ export function createDevices({
           });
           if (!response.ok) {
             const failure = await response.json();
-            throw new Error(failure.error || 'Configuration export failed');
+            throw new Error(apiMessage(failure, t('configFailed')));
           }
           blob = await response.blob();
         }
@@ -492,12 +514,12 @@ export function createDevices({
       if (!checkShareExpiry()) return;
       if (navigator.clipboard && window.isSecureContext) {
         await navigator.clipboard.writeText($('vpn-link').value);
-        notify('Connection link copied.');
+        notify(t('copied'));
       } else {
         $('vpn-link').focus();
         $('vpn-link').select();
-        if (document.execCommand('copy')) notify('Connection link copied.');
-        else notify('Link selected. Use your device’s Copy command.');
+        if (document.execCommand('copy')) notify(t('copied'));
+        else notify(t('copyManually'));
       }
     }));
     $('device-form').addEventListener('submit', event => {
@@ -522,7 +544,7 @@ export function createDevices({
               if (body.keySource === 'browser') {
                 await localProfileReady();
                 const keys = JSON.parse(awgLocalKeys());
-                if (keys.error) throw new Error(keys.error);
+                if (keys.error) throw new Error(t('genFailed'));
                 privateKey = keys.privateKey;
                 body.publicKey = keys.publicKey;
                 keys.privateKey = '';
@@ -533,7 +555,7 @@ export function createDevices({
               result.profile.peer.privateKey = privateKey;
               const local = JSON.parse(awgLocalProfile(JSON.stringify(result.profile)));
               result.profile.peer.privateKey = '';
-              if (local.error) throw new Error(local.error);
+              if (local.error) throw new Error(local.error === 'Invalid profile data' ? t('profileInvalid') : t('profileFailed'));
               Object.assign(result, local);
             }
             delete result.profile;
@@ -542,17 +564,17 @@ export function createDevices({
           }
         } catch (error) {
           startActivityPolling();
-          if (!wasEditing && (!error.status || error.status >= 500)) throw new Error('Creation result unknown. Refresh devices before trying again. If the device exists but its profile was lost, use Reissue.');
+          if (!wasEditing && (!error.status || error.status >= 500)) throw new Error(t('createUnknown'));
           throw error;
         }
         closePanel('device-dialog');
         if (wasEditing) {
           await load();
-          notify('Device saved.');
+          notify(t('deviceSaved'));
         } else {
           showIssued(result);
           result = null;
-          await load().catch(() => notify('Profile issued. Save it now; the device list could not refresh.', true));
+          await load().catch(() => notify(t('saveNow'), true));
         }
       });
     });
@@ -562,7 +584,7 @@ export function createDevices({
         await api(`/peers/${deleting}`, 'DELETE');
         closePanel('delete-dialog');
         await load();
-        notify('Device removed.');
+        notify(t('deviceRemoved'));
       });
     });
     $('add').addEventListener('click', () => edit());

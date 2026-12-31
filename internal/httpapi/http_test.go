@@ -299,16 +299,16 @@ func TestStaticConfinementAndCache(t *testing.T) {
 
 func TestJavaScriptModulesAreExplicitAndRevalidated(t *testing.T) {
 	a := testAPI(t)
-	directory := filepath.Join(a.config.WebDir, "modules")
-	if err := os.Mkdir(directory, 0700); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"api", "navigation", "confirmation", "network-status", "local-profile", "settings", "accounts", "transfer", "security", "devices", "key-policy", "unlisted"} {
-		if err := os.WriteFile(filepath.Join(directory, name+".js"), []byte("export const ready = true;"), 0600); err != nil {
+	for _, name := range []string{"modules/api", "modules/i18n", "modules/navigation", "modules/confirmation", "modules/network-status", "modules/local-profile", "modules/settings", "modules/accounts", "modules/transfer", "modules/security", "modules/devices", "modules/key-policy", "locales/en", "locales/ru", "modules/unlisted", "locales/unlisted"} {
+		path := filepath.Join(a.config.WebDir, name+".js")
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
 		}
-		w := request(a, "GET", "/modules/"+name+".js", "", nil, "", "")
-		if name == "unlisted" {
+		if err := os.WriteFile(path, []byte("export const ready = true;"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		w := request(a, "GET", "/"+name+".js", "", nil, "", "")
+		if filepath.Base(name) == "unlisted" {
 			if w.Code != 404 {
 				t.Fatal("unlisted module was served")
 			}

@@ -1,3 +1,6 @@
+import {
+  t
+} from './i18n.js';
 export function createConfirmation({
   getTargetName,
   notify
@@ -12,25 +15,25 @@ export function createConfirmation({
       clearTimeout(p.timer);
       $('action-proof').value = '';
       $('action-confirmation').close();
-      p.reject(new Error('Action cancelled.'));
+      p.reject(new Error(t('cancelled')));
     }
   }
 
   function requestActionProof(path, method, body, mode) {
-    if (pendingConfirmation) return Promise.reject(new Error('Another confirmation is already pending.'));
+    if (pendingConfirmation) return Promise.reject(new Error(t('pending')));
     const id = path.split('/')[2];
     const target = getTargetName(id);
     const labels = {
-      '/keys/stored': 'Delete stored client private keys',
-      '/key-policy': 'Change client key storage policy',
-      '/settings': 'Change DNS servers or VPN routes (AllowedIPs) for future profile exports',
-      '/addresses': 'Change VPN/panel addresses',
-      '/network-reapply': 'Reapply the saved VPN configuration',
-      '/account/sessions': 'Sign out all your sessions'
+      '/keys/stored': t('confirmPurge'),
+      '/key-policy': t('confirmPolicy'),
+      '/settings': t('confirmRoutes'),
+      '/addresses': t('confirmAddresses'),
+      '/network-reapply': t('confirmReapply'),
+      '/account/sessions': t('confirmSignOut')
     };
     let action = labels[path] || `${method} ${path}${target?' — '+target:''}`;
-    if (path.startsWith('/peers/')) action = `${path.endsWith('/export')?'Reveal private configuration':path.endsWith('/reissue')?'Replace device keys':method==='DELETE'?'Remove device':'Change device'} — ${target}`;
-    if (path.startsWith('/accounts')) action = `${method==='DELETE'?'Delete account or revoke sessions':method==='POST'?'Create account':'Change account, credentials or permissions'} — ${target||body?.login||''}`;
+    if (path.startsWith('/peers/')) action = `${path.endsWith('/export')?t('reveal'):path.endsWith('/reissue')?t('replaceKeys'):method==='DELETE'?t('removeDevice'):t('changeDevice')} — ${target}`;
+    if (path.startsWith('/accounts')) action = `${method==='DELETE'?t('deleteOrRevoke'):method==='POST'?t('createAccount'):t('changeAccount')} — ${target||body?.login||''}`;
     $('action-description').textContent = action;
     const input = $('action-proof');
     input.value = '';
@@ -38,7 +41,7 @@ export function createConfirmation({
     input.autocomplete = mode === 'totp' ? 'one-time-code' : 'current-password';
     input.inputMode = mode === 'totp' ? 'numeric' : 'text';
     input.maxLength = mode === 'totp' ? 6 : 256;
-    $('action-proof-label').textContent = mode === 'totp' ? 'Authenticator code' : 'Current password';
+    $('action-proof-label').textContent = mode === 'totp' ? t('authCode') : t('currentPassword');
     $('action-help').hidden = mode !== 'totp';
     $('action-confirmation').querySelector('.dialog-status')?.remove();
     $('action-confirmation').showModal();
@@ -58,7 +61,7 @@ export function createConfirmation({
     if (!p) return;
     const value = $('action-proof').value;
     if (p.mode === 'totp' && !/^\d{6}$/.test(value)) {
-      notify('Enter a six-digit authenticator code.', true);
+      notify(t('codeLength'), true);
       return;
     }
     pendingConfirmation = null;

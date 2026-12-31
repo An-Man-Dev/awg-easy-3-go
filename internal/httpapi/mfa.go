@@ -63,7 +63,7 @@ func (a *API) beginChallenge(w http.ResponseWriter, r *http.Request, account ser
 func mfaProblem(w http.ResponseWriter, err error, login bool) {
 	if errors.Is(err, store.ErrMFARate) {
 		w.Header().Set("Retry-After", "300")
-		problem(w, 429, store.ErrMFARate.Error())
+		codedProblem(w, 429, "codeRate", store.ErrMFARate.Error())
 		return
 	}
 	if errors.Is(err, store.ErrMFAInvalid) {
@@ -71,7 +71,7 @@ func mfaProblem(w http.ResponseWriter, err error, login bool) {
 		if login {
 			status = 401
 		}
-		problem(w, status, store.ErrMFAInvalid.Error())
+		codedProblem(w, status, "invalidCode", store.ErrMFAInvalid.Error())
 		return
 	}
 	if errors.Is(err, store.ErrCredentialsChanged) {

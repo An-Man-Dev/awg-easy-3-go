@@ -1,3 +1,7 @@
+import {
+  t,
+  dateTime
+} from './i18n.js';
 export function createNetworkStatus({
   getSession,
   api,
@@ -23,10 +27,10 @@ export function createNetworkStatus({
     $('network-status').hidden = false;
     const state = networkChanges ? 'applying' : status.state;
     const labels = {
-      applied: 'VPN configuration applied',
-      applying: 'Applying VPN configuration…',
-      error: status.restarting ? 'Application failed — service is restarting' : 'Network check failed',
-      unknown: 'Application status unavailable'
+      applied: t('applied'),
+      applying: t('applying'),
+      error: status.restarting ? t('restarting') : t('networkFailed'),
+      unknown: t('networkUnknown')
     };
     const warning = $('network-warning');
     warning.hidden = state !== 'error';
@@ -38,10 +42,10 @@ export function createNetworkStatus({
     statusText.className = state === 'error' ? 'danger-text' : '';
     $('network-reapply').disabled = state === 'applying' || status.restarting || !$('network-reapply-confirm').checked;
     const details = [];
-    if (status.lastApplied && !status.lastApplied.startsWith('0001')) details.push('Last applied: ' + new Date(status.lastApplied).toLocaleString());
-    if (status.lastFailure && !status.lastFailure.startsWith('0001')) details.push('Last failure: ' + new Date(status.lastFailure).toLocaleString());
-    if (state === 'error') details.push(status.restarting ? 'Wait for the application to reload the saved configuration.' : 'Reapply the saved configuration or check server diagnostics.');
-    if (state === 'unknown') details.push('The result is not confirmed. Refresh after the service reconnects.');
+    if (status.lastApplied && !status.lastApplied.startsWith('0001')) details.push(t('lastApplied') + ' ' + dateTime(status.lastApplied));
+    if (status.lastFailure && !status.lastFailure.startsWith('0001')) details.push(t('lastFailure') + ' ' + dateTime(status.lastFailure));
+    if (state === 'error') details.push(status.restarting ? t('waitRestart') : t('retryNetwork'));
+    if (state === 'unknown') details.push(t('unknownNetwork'));
     $('network-status-detail').textContent = details.join(' · ');
   }
   async function pollNetworkStatus() {
@@ -84,13 +88,13 @@ export function createNetworkStatus({
       void pollNetworkStatus();
     });
     $('network-reapply').addEventListener('click', () => busy($('network-reapply'), async () => {
-      if (!$('network-reapply-confirm').checked) throw new Error('Confirm the possible VPN interruption first.');
+      if (!$('network-reapply-confirm').checked) throw new Error(t('confirmInterruption'));
       try {
         const result = await api('/network-reapply', 'POST', {
           confirm: true
         });
         renderNetworkStatus(result);
-        notify('Saved VPN configuration reapplied. Keys and settings were not changed.');
+        notify(t('reapplied'));
       } finally {
         $('network-reapply-confirm').checked = false;
         $('network-reapply-options').open = false;

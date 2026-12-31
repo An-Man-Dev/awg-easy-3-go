@@ -126,7 +126,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(v.Password) > 256 {
-		problem(w, 401, "Invalid password")
+		codedProblem(w, 401, "invalidPassword", "Invalid password")
 		return
 	}
 	gate := a.externalLoginGate
@@ -155,7 +155,7 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 			problem(w, 503, "Sign-in temporarily unavailable")
 			return
 		}
-		problem(w, 401, "Invalid login or password")
+		codedProblem(w, 401, "invalidCredentials", "Invalid login or password")
 		return
 	}
 	if account.TOTPEnabled {

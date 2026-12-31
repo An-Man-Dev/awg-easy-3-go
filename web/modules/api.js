@@ -1,3 +1,7 @@
+import {
+  t,
+  apiMessage
+} from './i18n.js';
 // The transport owns request/confirmation handling; UI state is supplied by the caller.
 export function createAPI({
   getSession,
@@ -10,7 +14,7 @@ export function createAPI({
   async function api(path, method = 'GET', body, signal, proof) {
     const generation = getSession().generation;
     const assertCurrentSession = () => {
-      if (generation !== getSession().generation) throw new Error('Session changed; request discarded.');
+      if (generation !== getSession().generation) throw new Error(t('sessionChanged'));
     };
     const headers = {
       ...proof
@@ -47,6 +51,9 @@ export function createAPI({
         signal
       });
       data = await response.json();
+    } catch (error) {
+      if (error instanceof TypeError) throw new Error(t('networkError'));
+      throw error;
     } finally {
       if (networkChange) {
         onNetworkChangeEnd();
@@ -64,7 +71,7 @@ export function createAPI({
     }
     if (!response.ok) {
       if (response.status === 401 && !path.startsWith('/login')) onUnauthorized();
-      const error = new Error(data.error || 'Request failed');
+      const error = new Error(apiMessage(data));
       error.status = response.status;
       throw error;
     }

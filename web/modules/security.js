@@ -1,3 +1,6 @@
+import {
+  t
+} from './i18n.js';
 export function createSecurity({
   api,
   getSession,
@@ -59,7 +62,9 @@ export function createSecurity({
   }
   async function openSecurity() {
     const status = await api('/account/totp');
-    $('totp-status').textContent = status.enabled ? `Enabled · ${status.recoveryRemaining} unused recovery codes` : 'Two-factor is off. An authenticator adds a second step after your password.';
+    $('totp-status').textContent = status.enabled ? t('remaining', {
+      count: status.recoveryRemaining
+    }) : t('mfaOff');
     $('totp-start-form').reset();
     $('totp-manage-form').reset();
     $('totp-start-form').hidden = status.enabled;
@@ -75,14 +80,16 @@ export function createSecurity({
     notify('');
     recoveryTimer = setTimeout(() => {
       closePanel('recovery-dialog');
-      notify('Recovery codes cleared from this page. Generate a new set if you did not save them.');
+      notify(t('codesCleared'));
     }, 300000);
   }
   async function openAdminTOTP(target) {
     const own = await api('/account/totp');
     resetTOTPAccount = target;
     $('admin-totp-form').reset();
-    $('admin-totp-target').textContent = `Reset two-factor for “${target.login}”?`;
+    $('admin-totp-target').textContent = t('resetNamed', {
+      name: target.login
+    });
     $('admin-totp-code-field').hidden = !own.enabled;
     $('admin-totp-code').required = own.enabled;
     configureSecurityFields();
@@ -117,11 +124,11 @@ export function createSecurity({
       event.preventDefault();
       const passwordBytes = new TextEncoder().encode($('new-password').value).length;
       if (passwordBytes < 12 || passwordBytes > 256) {
-        notify('Password must contain 12 to 256 bytes.', true);
+        notify(t('passwordLength'), true);
         return;
       }
       if ($('new-password').value !== $('confirm-password').value) {
-        notify('New passwords do not match.', true);
+        notify(t('passwordMismatch'), true);
         return;
       }
       busy(event.submitter, async () => {
@@ -132,7 +139,7 @@ export function createSecurity({
           code: $('password-mfa').value.trim()
         });
         signedOut();
-        notify('Password changed. Sign in with your new password.');
+        notify(t('passwordChanged'));
         $('password').focus();
       });
     });
@@ -161,7 +168,7 @@ export function createSecurity({
     $('logout').addEventListener('click', () => busy($('logout'), async () => {
       await api('/logout', 'POST');
       signedOut();
-      notify('Signed out.');
+      notify(t('signedOut'));
     }));
     $('login-back').addEventListener('click', () => {
       resetLoginStep();
@@ -208,7 +215,7 @@ export function createSecurity({
         $('totp-confirm-code').focus();
         setupTimer = setTimeout(() => {
           closePanel('totp-setup-dialog');
-          notify('Authenticator setup expired. Start again.');
+          notify(t('setupExpired'));
         }, result.expiresIn * 1000);
       });
     });
@@ -242,7 +249,10 @@ export function createSecurity({
     $('recovery-download').addEventListener('click', () => {
       const value = $('recovery-codes').value;
       if (!value) return;
-      const url = URL.createObjectURL(new Blob([`AWG Panel recovery codes\nAccount: ${getSession().account.login}\nEach code works once, together with your password.\n\n${value}\n`], {
+      const url = URL.createObjectURL(new Blob([t('codesFile', {
+        login: getSession().account.login,
+        codes: value
+      })], {
         type: 'text/plain'
       }));
       const link = document.createElement('a');
@@ -267,7 +277,7 @@ export function createSecurity({
           confirm: $('totp-manage-confirm').checked
         });
         closePanel('security-dialog');
-        if (disable) notify('Two-factor disabled. Other sessions signed out.');
+        if (disable) notify(t('mfaDisabled'));
         else showRecoveryCodes(result.recoveryCodes);
         await load();
       });
@@ -275,7 +285,7 @@ export function createSecurity({
     $('sessions-revoke').addEventListener('click', () => busy($('sessions-revoke'), async () => {
       await api('/account/sessions', 'DELETE');
       signedOut();
-      notify('All your sessions have been signed out.');
+      notify(t('allEnded'));
     }));
     $('admin-totp-dialog').addEventListener('dismiss', () => {
       $('admin-totp-form').reset();
@@ -296,7 +306,7 @@ export function createSecurity({
         closePanel('admin-totp-dialog');
         await load();
         await openAccounts();
-        notify('Second factor reset. Account sessions signed out; the owner can enroll again.');
+        notify(t('mfaReset'));
       });
     });
   }

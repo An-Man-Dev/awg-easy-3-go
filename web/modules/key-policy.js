@@ -1,3 +1,6 @@
+import {
+  t
+} from './i18n.js';
 export function createKeyPolicy({
   api,
   getSession,
@@ -18,7 +21,9 @@ export function createKeyPolicy({
     keyPolicy = result;
     if (getSession().account) getSession().account.retainKeys = result.retain;
     $('retain-keys').checked = result.retain;
-    $('stored-key-count').textContent = `${result.storedKeys} device private keys currently stored on this server.`;
+    $('stored-key-count').textContent = t('storedCount', {
+      count: result.storedKeys
+    });
     $('purge-offer').hidden = result.retain || result.storedKeys === 0;
   }
   async function openKeyPolicy() {
@@ -46,7 +51,7 @@ export function createKeyPolicy({
           retain: $('retain-keys').checked
         });
         fillKeyPolicy(result);
-        notify(result.retain ? 'New device keys will be stored. Previously missing keys remain unavailable.' : 'Storage disabled for new and reissued keys. Existing keys are kept; you can delete them separately below.');
+        notify(result.retain ? t('policyEnabled') : t('policyDisabled'));
       });
     });
     $('purge-keys').addEventListener('click', () => busy($('purge-keys'), async () => {
@@ -54,10 +59,12 @@ export function createKeyPolicy({
       if (!getSession().csrf) return;
       fillKeyPolicy(result);
       if (result.retain || !result.storedKeys) {
-        notify('No deletion available. Check the current policy.', true);
+        notify(t('cannotPurge'), true);
         return;
       }
-      $('purge-count').textContent = `Delete saved private keys for all ${result.storedKeys} devices on this server?`;
+      $('purge-count').textContent = t('purgeCount', {
+        count: result.storedKeys
+      });
       $('purge-confirm').checked = false;
       closePanel('key-policy-dialog');
       openPanel('purge-dialog');
@@ -74,7 +81,9 @@ export function createKeyPolicy({
         });
         closePanel('purge-dialog');
         await load();
-        notify(`${result.deleted} stored private keys deleted. Existing tunnels continue working.`);
+        notify(t('deletedKeys', {
+          count: result.deleted
+        }));
       });
     });
   }

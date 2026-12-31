@@ -48,7 +48,9 @@ addEventListener('DOMContentLoaded', async () => {
   const $ = id => document.getElementById(id);
   try {
     await waitFor(() => !$('dashboard').hidden && !$('navigation').inert);
-    check($('devices-title').textContent === 'My devices', 'Device view failed');
+    const russian = document.documentElement.lang === 'ru';
+    check($('language').value === document.documentElement.lang, 'Language selection out of sync');
+    check($('devices-title').textContent === (russian ? 'Мои устройства' : 'My devices'), 'Device view failed');
     check($('devices').children.length === 1 && !$('devices').textContent.includes('Other device'), 'Device owner filtering failed');
     $('add').click();
     check($('device-dialog').open && !$('dashboard').hidden, 'Device editor did not open over dashboard');
@@ -66,7 +68,7 @@ addEventListener('DOMContentLoaded', async () => {
     $('accounts').click();
     await waitFor(() => !$('accounts-dialog').hidden && !$('navigation').inert);
     check($('account-list').textContent.includes('admin'), 'Account list did not render');
-    const edit = [...$('account-list').querySelectorAll('button')].find(button => button.textContent === 'Edit');
+    const edit = [...$('account-list').querySelectorAll('button')].find(button => button.textContent === (russian ? 'Изменить' : 'Edit'));
     for (const trigger of [$('account-add'), edit]) {
       trigger.click();
       await waitFor(() => $('account-edit-dialog').open && !$('navigation').inert);
@@ -91,7 +93,7 @@ addEventListener('DOMContentLoaded', async () => {
     $('action-proof').value = 'synthetic-password';
     $('action-confirm-form').dispatchEvent(new Event('submit', { cancelable: true }));
     await waitFor(() => mutations.length === 1 && !$('navigation').inert);
-    await waitFor(() => $('network-warning').hidden && $('network-status-text').textContent === 'VPN configuration applied');
+    await waitFor(() => $('network-warning').hidden && $('network-status-text').textContent === (russian ? 'Конфигурация VPN применена' : 'VPN configuration applied'));
     check($('action-proof').value === '', 'Confirmation secret retained');
     $('logout').click();
     await waitFor(() => !$('login-view').hidden && $('navigation').hidden);

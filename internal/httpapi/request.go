@@ -100,6 +100,11 @@ func jsonReply(w http.ResponseWriter, status int, value any) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
+// Keep the original error text for existing API clients.
+func codedProblem(w http.ResponseWriter, status int, code, message string) {
+	jsonReply(w, status, map[string]string{"code": code, "error": message})
+}
+
 func problem(w http.ResponseWriter, status int, message string) {
 	jsonReply(w, status, map[string]string{"error": message})
 }

@@ -1,3 +1,6 @@
+import {
+  t
+} from './i18n.js';
 export function createSettings({
   api,
   getSession,
@@ -84,7 +87,7 @@ export function createSettings({
         });
         fillSettings(settings);
         showServerName(settings.serverName);
-        notify('Export defaults saved. Update existing client profiles only if you want them to use the new DNS, MTU, keepalive or routes. Server name changes do not require reconnecting.');
+        notify(t('defaultsSaved'));
       });
     });
     $('change-addresses').addEventListener('click', () => busy($('change-addresses'), openAddresses));
@@ -98,7 +101,11 @@ export function createSettings({
           panelOrigin: $('panel-origin').value.trim()
         });
         signedOut();
-        notify(`Addresses saved. Sign in again${next.panelOrigin ? ` at ${next.panelOrigin}` : ' through your VPN or local panel address'}. Update the Endpoint in existing client profiles only if the VPN domain/IP changed; changing the panel address alone does not affect VPN profiles.`);
+        notify(t('newAddresses', {
+          where: next.panelOrigin ? t('atAddress', {
+            address: next.panelOrigin
+          }) : t('localAccess')
+        }));
       });
     });
   }
